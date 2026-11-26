@@ -1,0 +1,545 @@
+/* FUNBOX 表情备注助手 前端逻辑（pywebview）。 */
+/* 供外部探针读取的引用（测试用）。 */
+Object.defineProperty(window, "state", {
+  get: () => (typeof state !== "undefined" ? state : undefined),
+  configurable: true,
+});
+"use strict";
+
+let api = null;
+let readyResolve = null;
+const readyPromise = new Promise((resolve) => (readyResolve = resolve));
+
+window.addEventListener("pywebviewready", () => {
+  api = window.pywebview.api;
+  readyResolve();
+});
+
+const state = {
+  settings: null,
+  items: [],            // {md5, packs, current_title, has_file}
+  thumbs: {},           // md5 -> dataURL
+  results: {},          // md5 -> {title, text, expression, raw, animated, frames}
+  errors: {},           // md5 -> message
+  newTitles: {},        // md5 -> title
+  status: {},           // md5 -> '' | 'running' | 'done' | 'fail' | 'skip'
+  selected: new Set(),
+  current: null,        // md5 of detail
+  analysisRunning: false,
+  batchTotal: 0,
+  batchDone: 0,
+  editModelId: null,    // null=新增
+};
+
+/* ---------------- utils ---------------- */
+const $ = (id) => document.getElementById(id);
+
+function toast(msg, isErr = false) {
+  const el = $("toast");
+  el.textContent = msg;
+  el.className = "toast show" + (isErr ? " err" : "");
+  clearTimeout(el._t);
+  el._t = setTimeout(() => (el.className = "toast" + (isErr ? " err" : "")), 2600);
+}
+
+function confirmBox(title, msg) {
+  return new Promise((resolve) => {
+    $("modal-title").textContent = title;
+    $("modal-msg").textContent = msg;
+    $("modal-mask").classList.add("show");
+    const done = (val) => {
+      $("modal-mask").classList.remove("show");
+      $("modal-ok").onclick = $("modal-cancel").onclick = null;
+      resolve(val);
+    };
+    $("modal-ok").onclick = () => done(true);
+    $("modal-cancel").onclick = () => done(false);
+  });
+}
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+/* ---------------- tabs ---------------- */
+document.querySelectorAll(".tab").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b === btn));
+    document.querySelectorAll(".page").forEach((p) =>
+      p.classList.toggle("active", p.id === "page-" + btn.dataset.page));
+    if (btn.dataset.page === "settings") loadSettingsPage();
+  });
+});
+
+/* ---------------- render table ---------------- */
+function statusInfo(md5) {
+  if (state.status[md5] === "running") return { text: "解析中", cls: "status-run" };
+  if (state.status[md5] === "fail") return { text: "失败", cls: "status-err" };
+  if (state.status[md5] === "skip") return { text: "已跳过", cls: "muted" };
+  if (state.results[md5]) return { text: "完成", cls: "status-ok" };
+  if (!md5HasFile(md5)) return { text: "缺图片", cls: "status-err" };
+  return { text: "待解析", cls: "status-pend" };
+}
+
+function md5HasFile(md5) {
+  const item = state.items.find((i) => i.md5 === md5);
+  return item ? item.has_file : false;
+}
+
+function renderTable() {
+  const rows = $("rows");
+  rows.innerHTML = state.items.map((item) => {
+    const st = statusInfo(item.md5);
+    const thumb = state.thumbs[item.md5]
+      ? `<img src="${state.thumbs[item.md5]}" alt="">`
+      : `<div style="width:44px;height:44px;border-radius:6px;background:var(--panel2)"></div>`;
+    const sel = state.selected.has(item.md5) ? " selected" : "";
+    return `<tr data-md5="${item.md5}" class="${sel}">
+      <td class="thumb">${thumb}</td>
+      <td class="muted">${esc(item.md5.slice(0, 10))}…</td>
+      <td>${esc(item.packs)}</td>
+      <td class="muted">${item.current_title ? esc(item.current_title) : "—"}</td>
+      <td>${esc(state.newTitles[item.md5] || (state.results[item.md5] ? state.results[item.md5].title : ""))}</td>
+      <td class="${st.cls}">${st.text}</td>
+    </tr>`;
+  }).join("");
+  updateProgress();
+}
+
+$("rows").addEventListener("click", (ev) => {
+  const tr = ev.target.closest("tr[data-md5]");
+  if (!tr) return;
+  const md5 = tr.dataset.md5;
+  if (ev.ctrlKey || ev.metaKey) {
+    if (state.selected.has(md5)) state.selected.delete(md5);
+    else state.selected.add(md5);
+  } else if (ev.shiftKey && state.current) {
+    const ids = state.items.map((i) => i.md5);
+    const a = ids.indexOf(state.current), b = ids.indexOf(md5);
+    if (a >= 0 && b >= 0) {
+      ids.slice(Math.min(a, b), Math.max(a, b) + 1).forEach((m) => state.selected.add(m));
+    }
+  } else {
+    state.selected.clear();
+    state.selected.add(md5);
+  }
+  state.current = md5;
+  renderTable();
+  showDetail(md5);
+});
+
+/* ---------------- detail ---------------- */
+async function showDetail(md5) {
+  const item = state.items.find((i) => i.md5 === md5);
+  if (!item) return;
+  $("d-status").textContent = statusInfo(md5).text;
+  $("d-title").value = state.newTitles[md5] || (state.results[md5] ? state.results[md5].title : "");
+  const res = state.results[md5];
+  const err = state.errors[md5];
+  $("d-result").textContent = res
+    ? (res.text ? `文字：${res.text}\n` : "") +
+      `表达：${res.expression}\n备注：${res.title}\n\n原始返回：\n${res.raw}`
+    : (err ? "解析失败：" + err : "尚未解析。选择模型后点击「解析选中」或「解析全部」。");
+
+  $("d-preview").innerHTML = "加载中…";
+  $("d-meta").innerHTML = "";
+  try {
+    const p = await api.preview(md5);
+    if (p.ok) {
+      $("d-preview").innerHTML = p.image ? `<img src="${p.image}">` : "无图片";
+      const size = p.width ? `${p.width}×${p.height}` : "";
+      const frames = p.frames > 1 ? ` · ${p.frames} 帧` : "";
+      $("d-meta").innerHTML =
+        `<b>${esc(p.path ? p.path.split(/[\\/]/).pop() : item.md5)}</b><br>` +
+        `所属包：${esc(item.packs)}${p.format ? " · " + esc(p.format) : ""}${frames}` +
+        (size ? ` · ${size}` : "") + (p.path ? `<br>${esc(p.path)}` : "");
+    } else {
+      $("d-preview").textContent = p.error || "无法加载预览";
+    }
+  } catch (e) {
+    $("d-preview").textContent = "无法加载预览";
+  }
+}
+
+$("d-title").addEventListener("input", () => {
+  if (!state.current) return;
+  const v = $("d-title").value.trim();
+  if (v) state.newTitles[state.current] = v;
+  else delete state.newTitles[state.current];
+  renderTable();
+});
+
+$("d-open").addEventListener("click", async () => {
+  if (!state.current) return;
+  const r = await api.open_image(state.current);
+  if (!r.ok) toast(r.error, true);
+});
+
+$("d-reanalyze").addEventListener("click", async () => {
+  if (!state.current || state.analysisRunning) return;
+  await startAnalysis([state.current]);
+});
+
+$("d-clear").addEventListener("click", () => {
+  if (!state.current) return;
+  const md5 = state.current;
+  delete state.results[md5];
+  delete state.errors[md5];
+  delete state.newTitles[md5];
+  delete state.status[md5];
+  renderTable();
+  showDetail(md5);
+});
+
+/* ---------------- scan ---------------- */
+$("browse").addEventListener("click", async () => {
+  const r = await api.choose_folder();
+  if (r.ok && r.path) {
+    $("path").value = r.path;
+    doScan();
+  }
+});
+
+$("scan").addEventListener("click", () => doScan());
+$("path").addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter") doScan();
+});
+
+async function doScan() {
+  const root = $("path").value.trim();
+  if (!root) { toast("请先选择 Sticker 文件夹", true); return; }
+  $("scan").disabled = true;
+  $("scan").textContent = "扫描中…";
+  try {
+    const r = await api.scan(root);
+    if (!r.ok) {
+      toast(r.error, true);
+      return;
+    }
+    state.items = r.items;
+    state.thumbs = r.thumbs || {};
+    state.selected.clear();
+    state.current = null;
+    state.results = {}; state.errors = {}; state.newTitles = {}; state.status = {};
+    renderTable();
+    $("d-preview").innerHTML = "选择左侧表情包";
+    $("d-meta").innerHTML = "";
+    $("d-result").textContent = "尚未解析。";
+    let summary = `扫描完成：${r.items.length} 个表情包`;
+    if (r.warnings && r.warnings.length) summary += "，" + r.warnings.join(" ");
+    $("p-summary").textContent = summary;
+    toast(`扫描完成：${r.items.length} 个表情包`);
+  } finally {
+    $("scan").disabled = false;
+    $("scan").textContent = "扫描";
+  }
+}
+
+/* ---------------- analysis ---------------- */
+$("analyze-sel").addEventListener("click", async () => {
+  if (state.analysisRunning) return;
+  if (!state.selected.size) { toast("请先在列表中选择表情包", true); return; }
+  await startAnalysis([...state.selected]);
+});
+
+$("analyze-all").addEventListener("click", async () => {
+  if (state.analysisRunning) return;
+  if (!state.items.length) { toast("请先扫描 Sticker 文件夹", true); return; }
+  const n = state.items.filter(md5HasFile).length;
+  if (n > 10) {
+    const go = await confirmBox("开始解析", `将调用模型解析 ${n} 个表情包，可能产生费用。是否继续？`);
+    if (!go) return;
+  }
+  await startAnalysis(state.items.map((i) => i.md5));
+});
+
+$("stop").addEventListener("click", async () => {
+  await api.stop_analysis();
+  toast("正在停止…当前请求会自然结束");
+});
+
+window.__trayAnalyzeAll = async () => {
+  if (state.analysisRunning || !state.items.length) return;
+  await startAnalysis(state.items.map((i) => i.md5));
+};
+
+async function startAnalysis(md5List) {
+  const r = await api.analyze(md5List);
+  if (!r.ok) { toast(r.error, true); return; }
+  state.analysisRunning = true;
+  state.batchTotal = r.total;
+  state.batchDone = 0;
+  md5List.forEach((m) => { if (md5HasFile(m)) state.status[m] = "running"; });
+  $("stop").disabled = false;
+  setButtonsDisabled(true);
+  renderTable();
+}
+
+function setButtonsDisabled(dis) {
+  ["analyze-sel", "analyze-all", "apply", "scan", "browse"].forEach((id) => ($(id).disabled = dis));
+  $("path").disabled = dis;
+}
+
+function updateProgress() {
+  const pct = state.batchTotal ? (state.batchDone / state.batchTotal) * 100 : 0;
+  $("p-fill").style.width = pct + "%";
+  $("p-text").textContent = state.batchTotal ? `${state.batchDone} / ${state.batchTotal}` : "";
+}
+
+function finishBatch(cancelled) {
+  state.analysisRunning = false;
+  state.batchTotal = 0;
+  $("stop").disabled = true;
+  setButtonsDisabled(false);
+  const ok = Object.values(state.status).filter((s) => s === "done").length;
+  const fail = Object.values(state.status).filter((s) => s === "fail").length;
+  const skip = Object.values(state.status).filter((s) => s === "skip").length;
+  $("p-summary").textContent =
+    (cancelled ? "已停止：" : "解析完成：") +
+    `成功 ${ok}，失败 ${fail}` + (skip ? `，跳过 ${skip}` : "");
+  renderTable();
+  if (state.current) showDetail(state.current);
+}
+
+window.__pushEvent = (data) => {
+  if (!data || typeof data.event !== "string") return;
+  const md5 = data.md5;
+  switch (data.event) {
+    case "analyze_start":
+      if (md5) { state.status[md5] = "running"; renderTable(); if (state.current === md5) showDetail(md5); }
+      break;
+    case "analyze_ok":
+      if (md5) {
+        state.results[md5] = {
+          title: data.title, text: data.text, expression: data.expression,
+          raw: data.raw, animated: data.animated, frames: data.frames,
+        };
+        state.newTitles[md5] = data.title;
+        state.status[md5] = "done";
+        state.batchDone++;
+        renderTable();
+        if (state.current === md5) showDetail(md5);
+      }
+      break;
+    case "analyze_fail":
+      if (md5) {
+        state.errors[md5] = data.error || "未知错误";
+        state.status[md5] = "fail";
+        state.batchDone++;
+        renderTable();
+        if (state.current === md5) showDetail(md5);
+      }
+      break;
+    case "analyze_skip":
+      if (md5) { state.status[md5] = "skip"; state.batchDone++; renderTable(); }
+      break;
+    case "batch_done":
+      finishBatch(!!data.cancelled);
+      break;
+  }
+};
+
+/* ---------------- apply ---------------- */
+$("apply").addEventListener("click", async () => {
+  if (state.analysisRunning) return;
+  const titles = {};
+  for (const [md5, t] of Object.entries(state.newTitles)) {
+    if (t && t.trim()) titles[md5] = t.trim();
+  }
+  if (!Object.keys(titles).length) { toast("没有可写入的新备注", true); return; }
+  const r = await api.apply_titles(titles);
+  if (!r.ok) { toast(r.error, true); return; }
+  let msg = r.message;
+  if (r.backup_dir) msg += `；备份：${r.backup_dir}`;
+  if (r.errors && r.errors.length) toast(msg + `；${r.errors[0]}`, true);
+  else toast(msg);
+  // 重新扫描以刷新当前备注
+  const sr = await api.rescan_current();
+  if (sr.ok) {
+    state.items = sr.items;
+    state.thumbs = sr.thumbs || {};
+    renderTable();
+  }
+});
+
+/* ---------------- settings page ---------------- */
+async function loadSettingsPage() {
+  const r = await api.get_settings();
+  if (!r.ok) return;
+  const s = r.settings;
+  $("s-sep").value = s.separator;
+  $("s-conc").value = s.concurrency;
+  $("s-timeout").value = s.timeout;
+  $("s-maxside").value = s.image_max_side;
+  $("s-skip").checked = s.skip_existing;
+  $("s-mintray").checked = s.minimize_to_tray;
+  $("s-closetray").checked = s.close_to_tray;
+  state.settings = s;
+  renderModels(s);
+  fillModelSelect(s);
+  fillEditorFromList(s);
+}
+
+function renderModels(s) {
+  const rows = $("m-rows");
+  rows.innerHTML = s.models.map((m) => {
+    const active = m.id === s.active_model_id ? " selected" : "";
+    return `<tr data-id="${esc(m.id)}" class="${active}">
+      <td>${esc(m.name)}</td><td class="muted">${esc(m.model)}</td>
+      <td class="muted">${esc(m.base_url)}</td></tr>`;
+  }).join("");
+}
+
+$("m-rows").addEventListener("click", (ev) => {
+  const tr = ev.target.closest("tr[data-id]");
+  if (!tr) return;
+  document.querySelectorAll("#m-rows tr").forEach((r) => r.classList.toggle("selected", r === tr));
+  const m = state.settings.models.find((x) => x.id === tr.dataset.id);
+  if (!m) return;
+  state.editModelId = m.id;
+  $("m-name").value = m.name;
+  $("m-url").value = m.base_url;
+  $("m-key").value = m.api_key;
+  $("m-model").value = m.model;
+});
+
+function fillEditorFromList(s) {
+  const active = s.models.find((m) => m.id === s.active_model_id);
+  state.editModelId = active ? active.id : null;
+  $("m-name").value = active ? active.name : "";
+  $("m-url").value = active ? active.base_url : "";
+  $("m-key").value = active ? active.api_key : "";
+  $("m-model").value = active ? active.model : "";
+}
+
+function fillModelSelect(s) {
+  const sel = $("model");
+  sel.innerHTML = s.models
+    .map((m) => `<option value="${esc(m.id)}"${m.id === s.active_model_id ? " selected" : ""}>${esc(m.name)}</option>`)
+    .join("");
+  if (!s.models.length) sel.innerHTML = `<option value="">未配置模型</option>`;
+}
+
+$("model").addEventListener("change", async () => {
+  const r = await api.set_active_model($("model").value);
+  if (r.ok) { state.settings = r.settings; renderModels(r.settings); fillEditorFromList(r.settings); }
+});
+
+$("s-save").addEventListener("click", async () => {
+  const r = await api.save_preferences(
+    $("s-sep").value || "+",
+    parseInt($("s-conc").value, 10) || 3,
+    parseInt($("s-timeout").value, 10) || 120,
+    parseInt($("s-maxside").value, 10) || 1568,
+    $("s-skip").checked,
+    $("s-mintray").checked,
+    $("s-closetray").checked,
+  );
+  if (r.ok) { state.settings = r.settings; toast("设置已保存"); }
+  else toast(r.error || "保存失败", true);
+});
+
+$("s-opendir").addEventListener("click", async () => {
+  const r = await api.open_config_dir();
+  if (!r.ok) toast(r.error, true);
+});
+
+/* models */
+$("m-add").addEventListener("click", () => {
+  state.editModelId = null;
+  ["m-name", "m-url", "m-key", "m-model"].forEach((id) => ($(id).value = ""));
+  document.querySelectorAll("#m-rows tr").forEach((r) => r.classList.remove("selected"));
+  $("m-name").focus();
+});
+
+$("m-del").addEventListener("click", async () => {
+  if (!state.editModelId) { toast("请先选择要删除的模型", true); return; }
+  const r = await api.delete_model(state.editModelId);
+  if (r.ok) {
+    state.settings = r.settings;
+    renderModels(r.settings); fillModelSelect(r.settings); fillEditorFromList(r.settings);
+    toast("已删除");
+  } else toast(r.error, true);
+});
+
+$("m-show").addEventListener("change", () => {
+  $("m-key").type = $("m-show").checked ? "text" : "password";
+});
+
+$("m-save").addEventListener("click", async () => {
+  const r = await api.save_model(
+    state.editModelId || "",
+    $("m-name").value,
+    $("m-url").value,
+    $("m-key").value,
+    $("m-model").value,
+  );
+  if (r.ok) {
+    state.settings = r.settings;
+    state.editModelId = r.id;
+    renderModels(r.settings); fillModelSelect(r.settings);
+    document.querySelectorAll("#m-rows tr").forEach((tr) =>
+      tr.classList.toggle("selected", tr.dataset.id === r.id));
+    toast("模型已保存");
+  } else toast(r.error, true);
+});
+
+$("m-test").addEventListener("click", async () => {
+  const url = $("m-url").value.trim(), key = $("m-key").value, model = $("m-model").value.trim();
+  if (!url || !model) { toast("请填写接口地址和模型 ID", true); return; }
+  $("m-test").disabled = true; $("m-test").textContent = "测试中…";
+  try {
+    const r = await api.test_model(url, key, model);
+    if (r.ok) toast(r.message);
+    else toast(r.message, true);
+  } finally {
+    $("m-test").disabled = false; $("m-test").textContent = "测试连接";
+  }
+});
+
+$("m-import-json").addEventListener("click", async () => {
+  const r = await api.import_models_json();
+  if (r.cancelled) return;
+  if (r.ok) {
+    state.settings = r.settings;
+    renderModels(r.settings); fillModelSelect(r.settings);
+    toast(`导入 ${r.added} 个模型，跳过 ${r.skipped}` + (r.errors.length ? `，${r.errors[0]}` : ""));
+  } else toast(r.error || "导入失败", true);
+});
+
+$("m-import-maibot").addEventListener("click", async () => {
+  const r = await api.import_maibot_models();
+  if (r.cancelled) return;
+  if (r.ok) {
+    state.settings = r.settings;
+    renderModels(r.settings); fillModelSelect(r.settings);
+    toast(`导入 ${r.added} 个模型，跳过 ${r.skipped}` + (r.errors.length ? `，${r.errors[0]}` : ""));
+  } else toast(r.error || "导入失败", true);
+});
+
+$("m-export").addEventListener("click", async () => {
+  const r = await api.export_models_json();
+  if (r.cancelled) return;
+  if (r.ok) toast("已导出到 " + r.path);
+  else toast(r.error || "导出失败", true);
+});
+
+/* ---------------- init ---------------- */
+(async function init() {
+  try {
+    await readyPromise;
+    $("ver").textContent = "v2.0.0";
+    const r = await api.get_settings();
+    if (r.ok) {
+      state.settings = r.settings;
+      if (r.settings.sticker_root) $("path").value = r.settings.sticker_root;
+      fillModelSelect(r.settings);
+      if (r.settings.sticker_root) doScan();
+    }
+  } catch (e) {
+    window.__lastError = String(e && e.message || e);
+  } finally {
+    window.__initDone = true;
+  }
+})();

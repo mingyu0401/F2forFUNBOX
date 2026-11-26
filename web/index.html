@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>FUNBOX 表情备注助手</title>
+<style>
+:root {
+  --bg: #242628;
+  --panel: #2d3033;
+  --panel2: #383c40;
+  --field: #1e2022;
+  --text: #e8e6e3;
+  --muted: #9ba1a6;
+  --border: #3a3f44;
+  --accent: #6fcf97;
+  --accent-dk: #3f8f63;
+  --orange: #d98a52;
+  --orange-dk: #a9683d;
+  --red: #e06c75;
+  --yellow: #e8c07d;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+  font-size: 14px;
+  background: var(--bg);
+  color: var(--text);
+  overflow: hidden;
+  user-select: none;
+}
+button { font-family: inherit; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: var(--field); }
+::-webkit-scrollbar-thumb { background: var(--panel2); border-radius: 5px; }
+::-webkit-scrollbar-thumb:hover { background: var(--accent-dk); }
+
+/* ---------- header / tabs ---------- */
+.tabs {
+  display: flex; gap: 6px; padding: 10px 14px 0;
+  background: var(--bg);
+}
+.tab {
+  padding: 9px 20px; border: none; cursor: pointer;
+  background: var(--panel); color: var(--muted);
+  border-radius: 8px 8px 0 0; font-size: 14px;
+}
+.tab.active { background: var(--panel2); color: var(--text); }
+.page { display: none; height: calc(100% - 46px); }
+.page.active { display: flex; flex-direction: column; }
+
+/* ---------- main page ---------- */
+.header {
+  display: flex; align-items: baseline; gap: 14px;
+  padding: 14px 16px 6px;
+}
+.header h1 { font-size: 22px; font-weight: 600; }
+.header .sub { color: var(--muted); font-size: 13px; }
+.header .ver { margin-left: auto; color: var(--muted); font-size: 12px; }
+
+.pathbar {
+  display: flex; gap: 8px; align-items: center;
+  background: var(--panel); margin: 0 16px; padding: 8px 12px;
+  border-radius: 8px;
+}
+.pathbar label { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.pathbar input {
+  flex: 1; background: var(--field); color: var(--text);
+  border: 1px solid var(--border); border-radius: 6px;
+  padding: 7px 10px; font-size: 13px; outline: none;
+}
+.pathbar input:focus { border-color: var(--accent); }
+
+.toolbar {
+  display: flex; gap: 8px; align-items: center;
+  padding: 10px 16px 0;
+}
+.toolbar label { color: var(--muted); font-size: 13px; }
+select {
+  background: var(--field); color: var(--text);
+  border: 1px solid var(--border); border-radius: 6px;
+  padding: 7px 10px; font-size: 13px; outline: none; min-width: 220px;
+}
+.btn {
+  border: none; border-radius: 6px; cursor: pointer;
+  padding: 8px 16px; font-size: 13px; color: var(--text);
+  background: var(--panel2); transition: filter .15s;
+}
+.btn:hover { filter: brightness(1.15); }
+.btn:disabled { opacity: .45; cursor: default; filter: none; }
+.btn.accent { background: var(--accent-dk); color: #fff; }
+.btn.orange { background: var(--orange-dk); color: #fff; }
+.btn.ghost { background: var(--panel); color: var(--muted); }
+.btn.danger { background: transparent; color: var(--red); }
+.toolbar .spacer { flex: 1; }
+
+/* ---------- layout ---------- */
+.main {
+  flex: 1; display: flex; gap: 12px; padding: 10px 16px; min-height: 0;
+}
+.list-pane { flex: 4; display: flex; flex-direction: column; min-width: 0; background: var(--bg); }
+.detail-pane {
+  flex: 1; min-width: 300px; max-width: 360px;
+  background: var(--panel); border-radius: 10px;
+  padding: 12px; display: flex; flex-direction: column; gap: 8px;
+  overflow-y: auto;
+}
+
+/* ---------- table ---------- */
+.table-wrap { flex: 1; overflow-y: auto; background: var(--field); border-radius: 8px; }
+table { width: 100%; border-collapse: collapse; }
+thead th {
+  position: sticky; top: 0; background: var(--panel);
+  color: var(--muted); font-size: 12px; font-weight: 600;
+  text-align: left; padding: 9px 8px; z-index: 2;
+}
+tbody td { padding: 4px 8px; font-size: 13px; border-top: 1px solid #26292b; }
+tbody tr { cursor: pointer; }
+tbody tr:hover { background: #26292c; }
+tbody tr.selected { background: #34483c; }
+td.thumb img { width: 44px; height: 44px; border-radius: 6px; display: block; object-fit: cover; }
+td.thumb { width: 52px; }
+td.status-ok { color: var(--accent); }
+td.status-err { color: var(--red); }
+td.status-run { color: var(--yellow); }
+td.status-pend { color: var(--orange); }
+td.muted { color: var(--muted); }
+
+/* ---------- detail ---------- */
+.detail-head { display: flex; align-items: center; }
+.detail-head .name { font-weight: 600; font-size: 15px; }
+.detail-head .status { margin-left: auto; color: var(--muted); font-size: 12px; }
+.preview {
+  background: var(--field); border-radius: 8px; height: 210px;
+  display: flex; align-items: center; justify-content: center;
+  color: var(--muted); font-size: 13px; overflow: hidden;
+}
+.preview img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.meta { color: var(--muted); font-size: 12px; word-break: break-all; line-height: 1.6; }
+.meta b { color: var(--text); font-size: 13px; }
+.field-row { display: flex; align-items: center; gap: 8px; }
+.field-row label { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.field-row input {
+  flex: 1; background: var(--field); color: var(--text);
+  border: 1px solid var(--border); border-radius: 6px;
+  padding: 7px 10px; font-size: 13px; outline: none;
+}
+.field-row input:focus { border-color: var(--accent); }
+.result {
+  flex: 1; min-height: 80px; background: var(--field); color: var(--text);
+  border: 1px solid var(--border); border-radius: 8px;
+  padding: 8px 10px; font-size: 13px; overflow-y: auto; white-space: pre-wrap;
+  user-select: text;
+}
+.detail-btns { display: flex; gap: 8px; }
+.detail-btns .spacer { flex: 1; }
+
+/* ---------- bottom ---------- */
+.bottom {
+  display: flex; align-items: center; gap: 12px;
+  padding: 4px 16px 8px; font-size: 12px; color: var(--muted);
+}
+.progress { width: 220px; height: 8px; background: var(--field); border-radius: 4px; overflow: hidden; }
+.progress .fill { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+.bottom .spacer { flex: 1; }
+
+/* ---------- settings page ---------- */
+.settings {
+  flex: 1; display: flex; gap: 12px; padding: 14px 16px; min-height: 0;
+}
+.card {
+  background: var(--panel); border-radius: 10px; padding: 16px;
+  display: flex; flex-direction: column; gap: 10px; overflow-y: auto;
+}
+.card h2 { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+.card.left { flex: 0 0 360px; }
+.card.right { flex: 1; }
+.form-row { display: flex; flex-direction: column; gap: 4px; }
+.form-row label { color: var(--muted); font-size: 13px; }
+.form-row input {
+  background: var(--field); color: var(--text);
+  border: 1px solid var(--border); border-radius: 6px;
+  padding: 7px 10px; font-size: 13px; outline: none; width: 180px;
+}
+.form-row input:focus { border-color: var(--accent); }
+.form-grid { display: flex; flex-direction: column; gap: 10px; }
+.check-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.check-row input { accent-color: var(--accent-dk); width: 15px; height: 15px; }
+.hint { color: var(--muted); font-size: 12px; line-height: 1.7; }
+
+.model-table-wrap {
+  flex: 1; overflow-y: auto; background: var(--field); border-radius: 8px; min-height: 120px;
+}
+.model-btns { display: flex; gap: 8px; }
+.editor { display: flex; flex-direction: column; gap: 8px; }
+.editor .form-row input { width: 100%; }
+.toast {
+  position: fixed; left: 50%; bottom: 46px; transform: translateX(-50%);
+  background: var(--panel2); color: var(--text); border: 1px solid var(--border);
+  padding: 10px 18px; border-radius: 8px; font-size: 13px;
+  box-shadow: 0 4px 16px rgba(0,0,0,.4); opacity: 0; transition: opacity .25s;
+  pointer-events: none; z-index: 100; max-width: 70%;
+}
+.toast.show { opacity: 1; }
+.toast.err { border-color: var(--red); }
+.modal-mask {
+  position: fixed; inset: 0; background: rgba(0,0,0,.5);
+  display: none; align-items: center; justify-content: center; z-index: 200;
+}
+.modal-mask.show { display: flex; }
+.modal {
+  background: var(--panel); border-radius: 10px; padding: 20px;
+  min-width: 340px; max-width: 480px; box-shadow: 0 8px 32px rgba(0,0,0,.5);
+}
+.modal h3 { font-size: 15px; margin-bottom: 10px; }
+.modal .msg { font-size: 13px; color: var(--text); line-height: 1.7; margin-bottom: 16px; }
+.modal .btns { display: flex; justify-content: flex-end; gap: 8px; }
+</style>
+</head>
+<body>
+
+<div class="tabs">
+  <button class="tab active" data-page="main">表情包</button>
+  <button class="tab" data-page="settings">模型与设置</button>
+</div>
+
+<!-- ================= 主页 ================= -->
+<div class="page active" id="page-main">
+  <div class="header">
+    <h1>FUNBOX 表情备注助手</h1>
+    <span class="sub">解析 Storage 表情包，把识别文字与表达信息写入 Config 备注</span>
+    <span class="ver" id="ver"></span>
+  </div>
+
+  <div class="pathbar">
+    <label>表情包文件夹</label>
+    <input id="path" spellcheck="false" placeholder="选择包含 Config 和 Storage 的 Sticker 目录">
+    <button class="btn ghost" id="browse">浏览…</button>
+    <button class="btn accent" id="scan">扫描</button>
+  </div>
+
+  <div class="toolbar">
+    <label>模型</label>
+    <select id="model"></select>
+    <button class="btn accent" id="analyze-sel">解析选中</button>
+    <button class="btn" id="analyze-all">解析全部</button>
+    <button class="btn ghost" id="stop" disabled>停止</button>
+    <div class="spacer"></div>
+    <button class="btn orange" id="apply">写入 Config</button>
+  </div>
+
+  <div class="main">
+    <div class="list-pane">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:52px">预览</th>
+              <th>文件</th>
+              <th>所属包</th>
+              <th>当前备注</th>
+              <th>新备注</th>
+              <th>状态</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="detail-pane">
+      <div class="detail-head">
+        <span class="name">详情</span>
+        <span class="status" id="d-status">待解析</span>
+      </div>
+      <div class="preview" id="d-preview">选择左侧表情包</div>
+      <div class="meta" id="d-meta"></div>
+      <div class="field-row">
+        <label>新备注名</label>
+        <input id="d-title" spellcheck="false">
+      </div>
+      <div class="result" id="d-result">尚未解析。</div>
+      <div class="detail-btns">
+        <button class="btn ghost" id="d-open">打开图片</button>
+        <button class="btn accent" id="d-reanalyze">重新解析</button>
+        <div class="spacer"></div>
+        <button class="btn ghost" id="d-clear">清除结果</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="bottom">
+    <div class="progress"><div class="fill" id="p-fill"></div></div>
+    <span id="p-text"></span>
+    <div class="spacer"></div>
+    <span id="p-summary"></span>
+  </div>
+</div>
+
+<!-- ================= 设置页 ================= -->
+<div class="page" id="page-settings">
+  <div class="settings">
+    <div class="card left">
+      <h2>识别设置</h2>
+      <div class="form-grid">
+        <div class="form-row">
+          <label>文字与表达之间的分隔符</label>
+          <input id="s-sep">
+        </div>
+        <div class="form-row">
+          <label>并发解析数（1~10）</label>
+          <input id="s-conc" type="number" min="1" max="10">
+        </div>
+        <div class="form-row">
+          <label>请求超时（秒）</label>
+          <input id="s-timeout" type="number" min="10" max="600" step="10">
+        </div>
+        <div class="form-row">
+          <label>图片最长边（像素）</label>
+          <input id="s-maxside" type="number" min="512" max="4096" step="128">
+        </div>
+        <label class="check-row"><input type="checkbox" id="s-skip"> 写入时跳过已有备注</label>
+        <label class="check-row"><input type="checkbox" id="s-mintray"> 最小化时收到任务栏托盘</label>
+        <label class="check-row"><input type="checkbox" id="s-closetray"> 关闭时收到任务栏托盘</label>
+        <div>
+          <button class="btn accent" id="s-save">保存设置</button>
+          <button class="btn ghost" id="s-opendir">打开 Config 目录</button>
+        </div>
+      </div>
+      <p class="hint">
+        备注规则：图中有清晰文字时生成「文字+表达信息」，没有文字时只写入「表达信息」。<br>
+        写入只修改 Config 中的 custom_title 字段，备份保存在 Sticker/ConfigBackup 下。<br>
+        托盘选项保存后生效；托盘图标可显示主窗口、解析全部、停止解析或退出。<br>
+        分隔符修改只影响之后的解析结果。
+      </p>
+    </div>
+
+    <div class="card right">
+      <h2>模型</h2>
+      <div class="model-table-wrap">
+        <table>
+          <thead><tr><th>名称</th><th>模型 ID</th><th>接口地址</th></tr></thead>
+          <tbody id="m-rows"></tbody>
+        </table>
+      </div>
+      <div class="model-btns">
+        <button class="btn ghost" id="m-add">新增</button>
+        <button class="btn ghost" id="m-del">删除</button>
+        <button class="btn accent" id="m-test">测试连接</button>
+      </div>
+      <div class="editor">
+        <div class="form-row"><label>名称</label><input id="m-name" spellcheck="false"></div>
+        <div class="form-row"><label>接口地址</label><input id="m-url" spellcheck="false" placeholder="https://example.com/v1"></div>
+        <div class="form-row"><label>API Key</label><input id="m-key" type="password" spellcheck="false"></div>
+        <div class="form-row"><label>模型 ID</label><input id="m-model" spellcheck="false"></div>
+        <div>
+          <label class="check-row" style="display:inline-flex"><input type="checkbox" id="m-show"> 显示密钥</label>
+          <button class="btn accent" id="m-save">保存模型</button>
+        </div>
+      </div>
+      <div class="model-btns">
+        <button class="btn ghost" id="m-import-json">导入 JSON…</button>
+        <button class="btn ghost" id="m-import-maibot">从 MaiBot 导入…</button>
+        <button class="btn ghost" id="m-export">导出 JSON…</button>
+      </div>
+      <p class="hint">
+        仅支持 OpenAI 兼容的 /chat/completions 视觉模型。<br>
+        MaiBot 导入请选择 host/model_catalog.toml，会自动读取其中 visual = true 的模型与 API 配置。
+      </p>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<div class="modal-mask" id="modal-mask">
+  <div class="modal">
+    <h3 id="modal-title"></h3>
+    <div class="msg" id="modal-msg"></div>
+    <div class="btns">
+      <button class="btn ghost" id="modal-cancel">取消</button>
+      <button class="btn accent" id="modal-ok">确定</button>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
