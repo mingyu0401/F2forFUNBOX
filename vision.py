@@ -15,9 +15,10 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps, ImageSequence
 
 PROMPT_RULES = """你是表情包标注助手。请分析这张表情包图片，并严格遵守以下规则：
 1. 如果图片中清晰可见文字，把文字提取到 text 字段。只提取图中真实出现的文字，不要猜测、不要翻译、不要补充；文字过长时保留最有代表性的部分，最多 20 个字。没有任何文字时，text 必须是空字符串 ""。
-2. 把图片表达的情绪、语气或使用场景概括为 2~5 个简短的中文标签，放入 expression 字段，以中文逗号“，”分隔。不要复述文字内容，不要写解释。
-3. 只输出一个 JSON 对象，不要 Markdown 代码块，不要输出任何额外文字。格式如下：
-{"text": "图片中的文字", "expression": "标签1，标签2"}"""
+2. 用 2~6 个字给这张表情包一个极简概括（summarize 字段）：说明它画的是什么、最醒目的特征或主体。例如：一只蓝发动漫角色的笑脸可概括为“蓝发笑脸”；一只猫可概括为“猫”；一拳砸桌子的真人可概括为“锤桌”。不要写完整句子，不要复述图中的文字。
+3. 把图片表达的情绪、语气或使用场景概括为 2~5 个简短的中文标签，放入 expression 字段，以中文逗号“，”分隔。不要复述文字内容，不要写解释。
+4. 只输出一个 JSON 对象，不要 Markdown 代码块，不要输出任何额外文字。格式如下：
+{"text": "图片中的文字", "summarize": "极简概括", "expression": "标签1，标签2"}"""
 
 PROMPT_STATIC = PROMPT_RULES
 PROMPT_ANIMATED = "这张图片由动图的多个关键帧横向拼接而成，请综合所有帧理解。\n\n" + PROMPT_RULES
@@ -32,6 +33,7 @@ class VisionError(Exception):
 @dataclass
 class AnalysisResult:
     text: str
+    summarize: str
     expression: str
     title: str
     raw: str
@@ -318,8 +320,8 @@ def _find_json_object(text: str) -> dict | None:
     return None
 
 
-def parse_model_output(raw: str) -> tuple[str, str]:
-    """从模型输出中提取 (文字, 表达信息)，容忍代码块和少量解释文字。"""
+def parse_model_output(raw: str) -> tuple[str, str, str]:
+    """从模型输出中提取 (文字, 极简概括, 表达信息)，容忍代码块和少量解释文字。"""
     if not raw or not raw.strip():
         raise VisionError("模型返回了空内容。")
     text = raw.strip()
@@ -328,9 +330,11 @@ def parse_model_output(raw: str) -> tuple[str, str]:
 
     obj = _find_json_object(text)
     ocr = ""
+    summarize = ""
     expression = ""
     if obj is not None:
         ocr = _first_value(obj, ["text", "ocr", "文字", "识别文字", "words"])
+        summarize = _first_value(obj, ["summarize", "summary", "概括", "极简概括", "描述主体"])
         expression = _first_value(
             obj,
             [
@@ -364,28 +368,29 @@ def parse_model_output(raw: str) -> tuple[str, str]:
 
     if isinstance(ocr, (list, tuple)):
         ocr = " ".join(str(item) for item in ocr if str(item).strip())
+    if isinstance(summarize, (list, tuple)):
+        summarize = "".join(str(item) for item in summarize if str(item).strip())
     if isinstance(expression, (list, tuple)):
         expression = "，".join(str(item) for item in expression if str(item).strip())
 
     ocr = _clean_text(ocr, 20)
+    summarize = _clean_text(summarize, 12)
     expression = _clean_text(expression, 50)
 
     if not ocr and not expression:
         expression = _clean_text(text, 50)
     if not ocr and not expression:
         raise VisionError("模型返回中没有可用的文字或表达信息。")
-    return ocr, expression
+    return ocr, summarize, expression
 
 
-def compose_title(text: str, expression: str, separator: str = "+") -> str:
+def compose_title(text: str, summarize: str, expression: str, separator: str = "+") -> str:
+    """按「文字+极简概括+标签」拼接；缺省的部分跳过。"""
     text = _clean_text(text, 20)
+    summarize = _clean_text(summarize, 12)
     expression = _clean_text(expression, 50)
-    if text and expression:
-        title = f"{text}{separator}{expression}"
-    elif text:
-        title = text
-    else:
-        title = expression
+    parts = [part for part in (text, summarize, expression) if part]
+    title = separator.join(parts)
     return _clean_text(title, 80)
 
 
@@ -414,12 +419,13 @@ def analyze_sticker(
         timeout=timeout,
         max_tokens=800,
     )
-    text, expression = parse_model_output(raw)
-    title = compose_title(text, expression, separator)
+    text, summarize, expression = parse_model_output(raw)
+    title = compose_title(text, summarize, expression, separator)
     if not title:
         raise VisionError("无法生成有效的备注名。")
     return AnalysisResult(
         text=text,
+        summarize=summarize,
         expression=expression,
         title=title,
         raw=raw,

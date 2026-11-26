@@ -19,7 +19,7 @@ const state = {
   settings: null,
   items: [],            // {md5, packs, current_title, has_file}
   thumbs: {},           // md5 -> dataURL
-  results: {},          // md5 -> {title, text, expression, raw, animated, frames}
+  results: {},          // md5 -> {title, text, summarize, expression, raw, animated, frames}
   errors: {},           // md5 -> message
   newTitles: {},        // md5 -> title
   status: {},           // md5 -> '' | 'running' | 'done' | 'fail' | 'skip'
@@ -139,6 +139,7 @@ async function showDetail(md5) {
   const err = state.errors[md5];
   $("d-result").textContent = res
     ? (res.text ? `文字：${res.text}\n` : "") +
+      (res.summarize ? `概括：${res.summarize}\n` : "") +
       `表达：${res.expression}\n备注：${res.title}\n\n原始返回：\n${res.raw}`
     : (err ? "解析失败：" + err : "尚未解析。选择模型后点击「解析选中」或「解析全部」。");
 
@@ -312,7 +313,8 @@ window.__pushEvent = (data) => {
     case "analyze_ok":
       if (md5) {
         state.results[md5] = {
-          title: data.title, text: data.text, expression: data.expression,
+          title: data.title, text: data.text, summarize: data.summarize,
+          expression: data.expression,
           raw: data.raw, animated: data.animated, frames: data.frames,
         };
         state.newTitles[md5] = data.title;
@@ -529,7 +531,7 @@ $("m-export").addEventListener("click", async () => {
 (async function init() {
   try {
     await readyPromise;
-    $("ver").textContent = "v2.0.0";
+    $("ver").textContent = "v2.1.0";
     const r = await api.get_settings();
     if (r.ok) {
       state.settings = r.settings;

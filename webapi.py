@@ -17,7 +17,7 @@ import funbox_core
 import vision
 
 APP_TITLE = "FUNBOX 表情备注助手"
-APP_VERSION = "2.0.0"
+APP_VERSION = "2.1.0"
 
 MAX_ITEMS_PER_EVENT = 50
 
@@ -254,6 +254,7 @@ class Api:
                 md5=md5,
                 title=result.title,
                 text=result.text,
+                summarize=result.summarize,
                 expression=result.expression,
                 raw=result.raw,
                 animated=result.is_animated,
