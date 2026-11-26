@@ -17,7 +17,7 @@ import funbox_core
 import vision
 
 APP_TITLE = "FUNBOX 表情备注助手"
-APP_VERSION = "2.1.0"
+APP_VERSION = "2.2.0"
 
 MAX_ITEMS_PER_EVENT = 50
 
@@ -131,6 +131,8 @@ class Api:
                     "base_url": m.get("base_url", ""),
                     "api_key": m.get("api_key", ""),
                     "model": m.get("model", ""),
+                    "reasoning": m.get("reasoning", ""),
+                    "context": m.get("context", 0),
                 }
                 for m in s.get("models", [])
             ],
@@ -436,11 +438,15 @@ class Api:
         base_url: str,
         api_key: str,
         model: str,
+        reasoning: str = "",
+        context: int = 0,
     ) -> dict:
         base_url = (base_url or "").strip()
         model_id_value = (model or "").strip()
         if not base_url or not model_id_value:
             return {"ok": False, "error": "接口地址和模型 ID 不能为空。"}
+        reasoning = (reasoning or "").strip()
+        context = max(0, int(context or 0))
         with self._lock:
             models = self._settings.setdefault("models", [])
             display = (name or "").strip() or model_id_value
@@ -449,7 +455,14 @@ class Api:
                 if target is None:
                     return {"ok": False, "error": "要编辑的模型不存在。"}
                 target.update(
-                    {"name": display, "base_url": base_url, "api_key": api_key.strip(), "model": model_id_value}
+                    {
+                        "name": display,
+                        "base_url": base_url,
+                        "api_key": api_key.strip(),
+                        "model": model_id_value,
+                        "reasoning": reasoning,
+                        "context": context,
+                    }
                 )
                 saved_id = model_id
             else:
@@ -461,6 +474,8 @@ class Api:
                         "base_url": base_url,
                         "api_key": api_key.strip(),
                         "model": model_id_value,
+                        "reasoning": reasoning,
+                        "context": context,
                     }
                 )
                 self._settings["model_id"] = saved_id
@@ -487,6 +502,55 @@ class Api:
             timeout=60,
         )
         return {"ok": ok, "message": message}
+
+    def model_capabilities(self, base_url: str, api_key: str, model: str) -> dict:
+        """查询模型的思考档位与上下文上限，用于给出推荐值。"""
+        import requests
+
+        url = (base_url or "").strip().rstrip("/")
+        if not url:
+            return {"ok": False, "error": "接口地址为空。"}
+        if not url.lower().endswith("/v1"):
+            models_url = url + "/v1/models"
+        else:
+            models_url = url + "/models"
+        headers = {}
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        try:
+            resp = requests.get(models_url, headers=headers, timeout=(10, 30))
+        except requests.RequestException as exc:
+            return {"ok": False, "error": f"无法连接：{exc}"}
+        if resp.status_code >= 400:
+            return {"ok": False, "error": f"接口返回 HTTP {resp.status_code}"}
+        try:
+            data = resp.json()
+        except ValueError:
+            return {"ok": False, "error": "接口返回的不是 JSON。"}
+        entries = data.get("data") if isinstance(data, dict) else None
+        if not isinstance(entries, list):
+            return {"ok": False, "error": "接口没有返回模型列表。"}
+        wanted = (model or "").strip().lower()
+        entry = next(
+            (e for e in entries if isinstance(e, dict) and str(e.get("id", "")).strip().lower() == wanted),
+            None,
+        )
+        if entry is None:
+            return {"ok": False, "error": "接口模型列表里没有该模型 ID。"}
+        levels = [
+            str(item.get("effort") or "").strip()
+            for item in (entry.get("supported_reasoning_levels") or [])
+            if isinstance(item, dict) and item.get("effort")
+        ]
+        if not levels:
+            levels = [str(x) for x in (entry.get("reasoning_levels") or []) if x]
+        return {
+            "ok": True,
+            "supports_reasoning": bool(entry.get("reasoning")),
+            "levels": levels,
+            "context": int(entry.get("context_length") or entry.get("context_window") or 0),
+            "max_output": int(entry.get("max_output_tokens") or 0),
+        }
 
     def import_models_json(self) -> dict:
         import tkinter.filedialog as fd

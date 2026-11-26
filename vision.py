@@ -15,7 +15,11 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps, ImageSequence
 
 PROMPT_RULES = """你是表情包标注助手。请分析这张表情包图片，并严格遵守以下规则：
 1. 如果图片中清晰可见文字，把文字提取到 text 字段。只提取图中真实出现的文字，不要猜测、不要翻译、不要补充；文字过长时保留最有代表性的部分，最多 20 个字。没有任何文字时，text 必须是空字符串 ""。
-2. 用 2~6 个字给这张表情包一个极简概括（summarize 字段）：说明它画的是什么、最醒目的特征或主体。例如：一只蓝发动漫角色的笑脸可概括为“蓝发笑脸”；一只猫可概括为“猫”；一拳砸桌子的真人可概括为“锤桌”。不要写完整句子，不要复述图中的文字。
+2. 用 2~8 个字给这张表情包一个极简概括（summarize 字段），按以下优先级：
+   ① 如果能认出图中的角色、人物或知名形象（动漫、游戏、影视、网络梗等），直接填角色名，
+      例如“初音未来”“丰川祥子”“橘雪莉”“猫咪表情包”；
+   ② 如果认不出角色，就写它画的是什么、最醒目的特征或主体，例如“蓝发笑脸”“一只猫”“锤桌”。
+   不要写完整句子，不要复述图中的文字。不要加“角色”“动漫人物”这类修饰词。
 3. 把图片表达的情绪、语气或使用场景概括为 2~5 个简短的中文标签，放入 expression 字段，以中文逗号“，”分隔。不要复述文字内容，不要写解释。
 4. 只输出一个 JSON 对象，不要 Markdown 代码块，不要输出任何额外文字。格式如下：
 {"text": "图片中的文字", "summarize": "极简概括", "expression": "标签1，标签2"}"""
@@ -207,6 +211,12 @@ def chat_completion(
         "temperature": 0.2,
         "max_tokens": max_tokens,
     }
+    reasoning = str(model.get("reasoning") or "").strip()
+    if reasoning:
+        payload["reasoning"] = {"effort": reasoning}
+    context = int(model.get("context") or 0)
+    if context > 0:
+        payload["context_length"] = context
     try:
         response = requests.post(url, headers=headers, json=payload, timeout=(15, timeout))
     except requests.RequestException as exc:

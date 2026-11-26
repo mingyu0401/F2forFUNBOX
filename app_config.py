@@ -86,6 +86,8 @@ def _normalize_model(entry: dict) -> dict | None:
         "base_url": base_url,
         "api_key": str(entry.get("api_key") or "").strip(),
         "model": model_id,
+        "reasoning": str(entry.get("reasoning") or "").strip(),
+        "context": _clamp_int(entry.get("context"), 0, 0, 2000000),
     }
 
 

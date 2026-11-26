@@ -353,6 +353,25 @@ td.muted { color: var(--muted); }
         <div class="form-row"><label>接口地址</label><input id="m-url" spellcheck="false" placeholder="https://example.com/v1"></div>
         <div class="form-row"><label>API Key</label><input id="m-key" type="password" spellcheck="false"></div>
         <div class="form-row"><label>模型 ID</label><input id="m-model" spellcheck="false"></div>
+        <div class="form-row">
+          <label>思考强度</label>
+          <select id="m-reasoning" style="width:100%">
+            <option value="">默认（不指定）</option>
+            <option value="minimal">极低 minimal</option>
+            <option value="low">低 low</option>
+            <option value="medium">中 medium</option>
+            <option value="high">高 high</option>
+            <option value="max">最高 max</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label>上下文长度（tokens，0 = 不指定）</label>
+          <input id="m-context" type="number" min="0" max="2000000" step="1000" value="0">
+        </div>
+        <div class="model-btns" style="margin-top:-2px">
+          <button class="btn ghost" id="m-recommend">推荐设置</button>
+          <span class="hint" id="m-recommend-hint" style="align-self:center"></span>
+        </div>
         <div>
           <label class="check-row" style="display:inline-flex"><input type="checkbox" id="m-show"> 显示密钥</label>
           <button class="btn accent" id="m-save">保存模型</button>

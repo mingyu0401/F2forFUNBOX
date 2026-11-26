@@ -453,9 +453,12 @@ function renderModels(s) {
   const rows = $("m-rows");
   rows.innerHTML = s.models.map((m) => {
     const active = m.id === s.active_model_id ? " selected" : "";
+    const extra = [m.reasoning ? `思考:${m.reasoning}` : "", m.context ? `ctx:${m.context}` : ""]
+      .filter(Boolean)
+      .join(" ");
     return `<tr data-id="${esc(m.id)}" class="${active}">
       <td>${esc(m.name)}</td><td class="muted">${esc(m.model)}</td>
-      <td class="muted">${esc(m.base_url)}</td></tr>`;
+      <td class="muted">${esc(m.base_url)}${extra ? ` · ${esc(extra)}` : ""}</td></tr>`;
   }).join("");
 }
 
@@ -470,6 +473,9 @@ $("m-rows").addEventListener("click", (ev) => {
   $("m-url").value = m.base_url;
   $("m-key").value = m.api_key;
   $("m-model").value = m.model;
+  $("m-reasoning").value = m.reasoning || "";
+  $("m-context").value = m.context || 0;
+  $("m-recommend-hint").textContent = "";
 });
 
 function fillEditorFromList(s) {
@@ -479,6 +485,8 @@ function fillEditorFromList(s) {
   $("m-url").value = active ? active.base_url : "";
   $("m-key").value = active ? active.api_key : "";
   $("m-model").value = active ? active.model : "";
+  $("m-reasoning").value = (active && active.reasoning) || "";
+  $("m-context").value = (active && active.context) || 0;
 }
 
 function fillModelSelect(s) {
@@ -517,8 +525,44 @@ $("s-opendir").addEventListener("click", async () => {
 $("m-add").addEventListener("click", () => {
   state.editModelId = null;
   ["m-name", "m-url", "m-key", "m-model"].forEach((id) => ($(id).value = ""));
+  $("m-reasoning").value = "";
+  $("m-context").value = 0;
+  $("m-recommend-hint").textContent = "";
   document.querySelectorAll("#m-rows tr").forEach((r) => r.classList.remove("selected"));
   $("m-name").focus();
+});
+
+/* 推荐设置：查询模型能力后给出一键配置 */
+$("m-recommend").addEventListener("click", async () => {
+  const url = $("m-url").value.trim();
+  const model = $("m-model").value.trim();
+  if (!url || !model) { toast("请先填写接口地址和模型 ID", true); return; }
+  $("m-recommend").disabled = true;
+  $("m-recommend").textContent = "查询中…";
+  $("m-recommend-hint").textContent = "";
+  try {
+    const r = await api.model_capabilities(url, $("m-key").value, model);
+    if (!r.ok) { toast(r.error || "查询失败", true); return; }
+    const levels = r.levels || [];
+    // 推荐逻辑：表情标注是简单识别任务，低档思考即可，兼顾速度与准确
+    let pick = "";
+    if (r.supports_reasoning && levels.length) {
+      if (levels.includes("low")) pick = "low";
+      else if (levels.includes("medium")) pick = "medium";
+      else if (levels.includes("minimal")) pick = "minimal";
+      else pick = levels[0];
+    }
+    const ctx = r.context ? Math.min(r.context, 32000) : 0;
+    $("m-reasoning").value = pick;
+    $("m-context").value = ctx;
+    const levelText = pick ? `思考 ${pick}` : "不支持思考参数";
+    const ctxText = r.context ? `上下文 ${r.context.toLocaleString()}（推荐用 ${ctx.toLocaleString()}）` : "未提供上下文信息";
+    $("m-recommend-hint").textContent = `已推荐：${levelText}；${ctxText}`;
+    toast("已填入推荐值，点「保存模型」生效");
+  } finally {
+    $("m-recommend").disabled = false;
+    $("m-recommend").textContent = "推荐设置";
+  }
 });
 
 $("m-del").addEventListener("click", async () => {
@@ -542,6 +586,8 @@ $("m-save").addEventListener("click", async () => {
     $("m-url").value,
     $("m-key").value,
     $("m-model").value,
+    $("m-reasoning").value,
+    parseInt($("m-context").value, 10) || 0,
   );
   if (r.ok) {
     state.settings = r.settings;
@@ -597,7 +643,7 @@ $("m-export").addEventListener("click", async () => {
 (async function init() {
   try {
     await readyPromise;
-    $("ver").textContent = "v2.1.0";
+    $("ver").textContent = "v2.2.0";
     const r = await api.get_settings();
     if (r.ok) {
       state.settings = r.settings;

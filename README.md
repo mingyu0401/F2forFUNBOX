@@ -16,6 +16,7 @@ Windows 桌面工具：批量解析 FUNBOX（QQ Xposed 模块）Sticker 目录�
 - 只修改 `custom_title` 字段；同一个表情包出现在多个包时同步更新
 - 写入前自动备份到 `Sticker/ConfigBackup/<时间戳>/`
 - 支持 OpenAI 兼容的 `/chat/completions` 视觉模型：手动添加、导入 JSON，或从 MaiBot 的 `host/model_catalog.toml` 导入
+- 每个模型可设置思考强度（minimal/low/medium/high/max）与上下文长度，「推荐设置」会读取模型信息自动填入
 - 适配高 DPI 屏幕，界面清晰；可最小化或关闭到任务栏托盘，在后台继续解析（设置中开启）
 - 退出后不残留后台进程
 
