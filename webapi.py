@@ -36,6 +36,9 @@ class Api:
         self._analysis_running = False
         self._last_scan: funbox_core.ScanResult | None = None
         self._thumb_seq = 0
+        self._batch_total = 0
+        self._events: list[dict] = []
+        self._events_lock = threading.Lock()
         self.on_settings_changed: Callable[[], None] | None = None
         self.on_quit: Callable[[], None] | None = None
 
@@ -227,6 +230,8 @@ class Api:
         self._analysis_seq += 1
         token = self._analysis_seq
         self._cancel.clear()
+        with self._events_lock:
+            self._events = []
         self._analysis_running = True
         snapshot = dict(model)
         separator = str(self._settings.get("separator", "+"))
@@ -235,6 +240,7 @@ class Api:
         concurrency = max(1, int(self._settings.get("concurrency", 3)))
         tasks = [(item.md5, item.path) for item in items]
         pending: list = list(tasks)
+        self._batch_total = len(tasks)
 
         def worker(md5: str, path: Path) -> None:
             if self._cancel.is_set():
@@ -289,18 +295,42 @@ class Api:
             self._cancel.set()
         return {"ok": True}
 
+    def analyze_all(self) -> dict:
+        """托盘菜单用：解析全部有图片的表情包，不依赖窗口 JS。"""
+        if self._last_scan is None:
+            root = str(self._settings.get("sticker_root") or "")
+            if not root:
+                return {"ok": False, "error": "请先选择 Sticker 文件夹。"}
+            scanned = self.scan(root)
+            if not scanned.get("ok"):
+                return {"ok": False, "error": scanned.get("error", "扫描失败")}
+        return self.analyze([item.md5 for item in self._last_scan.items])
+
     def analysis_running(self) -> dict:
         return {"ok": True, "running": self._analysis_running}
 
     def _push(self, event: str, **payload) -> None:
-        """向前端推送解析进度事件。"""
-        if self._window is None:
-            return
+        """把解析进度写入事件队列，由前端轮询取走。
+
+        不能直接 evaluate_js：窗口收进托盘后 WebView2 会挂起脚本执行，
+        在后台线程调用 evaluate_js 会一直等回调，把解析线程全部卡死。
+        """
         data = {"event": event, **payload}
-        try:
-            self._window.evaluate_js("window.__pushEvent(" + json.dumps(data, ensure_ascii=False) + ")")
-        except Exception:
-            pass
+        with self._events_lock:
+            self._events.append(data)
+
+    def poll_events(self) -> dict:
+        """前端轮询：取走自上次调用以来的所有事件。"""
+        with self._events_lock:
+            events = self._events
+            self._events = []
+        return {
+            "ok": True,
+            "events": events,
+            "running": self._analysis_running,
+            "cancel": self._cancel.is_set(),
+            "total": self._batch_total,
+        }
 
     def _active_model(self) -> dict | None:
         for model in self._settings.get("models", []):

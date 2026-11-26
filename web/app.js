@@ -303,7 +303,10 @@ function finishBatch(cancelled) {
   if (state.current) showDetail(state.current);
 }
 
-window.__pushEvent = (data) => {
+/* 事件处理：后端把进度写进队列，前端轮询取走。
+   不能由后端 evaluate_js 推送——窗口收进托盘后 WebView2 挂起脚本执行，
+   推送会把解析线程全部卡死。 */
+function handleEvent(data) {
   if (!data || typeof data.event !== "string") return;
   const md5 = data.md5;
   switch (data.event) {
@@ -340,7 +343,52 @@ window.__pushEvent = (data) => {
       finishBatch(!!data.cancelled);
       break;
   }
-};
+}
+
+window.__pushEvent = handleEvent;
+
+/* 轮询解析进度：只要窗口可见就每 400ms 拉一次，隐藏时停止（恢复后补拉）。 */
+let pollTimer = null;
+
+async function pollEvents() {
+  if (!api) return;
+  try {
+    const r = await api.poll_events();
+    if (r && r.ok) {
+      for (const ev of r.events) handleEvent(ev);
+      // 托盘发起解析时前端不知道，用轮询结果补齐运行状态
+      if (!state.analysisRunning && r.running) {
+        state.analysisRunning = true;
+        state.batchTotal = r.total || state.batchTotal;
+        state.batchDone = 0;
+        setButtonsDisabled(true);
+        $("stop").disabled = false;
+        renderTable();
+      }
+      if (state.analysisRunning && !r.running && !r.events.some((e) => e.event === "batch_done")) {
+        finishBatch(!!r.cancel);
+      }
+    }
+  } catch (e) {
+    /* 窗口不可用时忽略，下次再拉 */
+  }
+}
+
+function startPolling() {
+  if (pollTimer) return;
+  pollTimer = setInterval(pollEvents, 400);
+  pollEvents();
+}
+
+function stopPolling() {
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) stopPolling();
+  else startPolling();
+});
+window.addEventListener("focus", () => { startPolling(); pollEvents(); });
 
 /* ---------------- apply ---------------- */
 $("apply").addEventListener("click", async () => {
@@ -537,6 +585,7 @@ $("m-export").addEventListener("click", async () => {
       state.settings = r.settings;
       if (r.settings.sticker_root) $("path").value = r.settings.sticker_root;
       fillModelSelect(r.settings);
+      startPolling();
       if (r.settings.sticker_root) doScan();
     }
   } catch (e) {

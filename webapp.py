@@ -100,14 +100,8 @@ class TrayController:
                 pass
 
     def analyze_all(self, _icon=None, _item=None) -> None:
-        window = self._window()
-        if window is None:
-            return
-        try:
-            window.show()
-            window.evaluate_js("window.__trayAnalyzeAll && window.__trayAnalyzeAll()")
-        except Exception:
-            pass
+        # 不能走 evaluate_js：窗口在托盘时脚本被挂起。直接调后端。
+        self.api.analyze_all()
 
     def stop_analysis(self, _icon=None, _item=None) -> None:
         self.api.stop_analysis()
@@ -124,23 +118,32 @@ class TrayController:
 
 
 class CloseBridge:
-    """把 pywebview 的 closing 事件转换成 隐藏到托盘 / 真退出。"""
+    """把 pywebview 的 closing 事件转换成 隐藏到托盘 / 真退出。
+
+    注意 pywebview 的语义：监听函数返回 False 表示「取消关闭」。
+    """
 
     def __init__(self, api: webapi.Api, tray: TrayController):
         self.api = api
         self.tray = tray
         self.force_quit = False
+        self.window = None
 
     def should_hide(self) -> bool:
         if self.force_quit:
-            return False
+            return True  # 允许关闭
         if self.api._settings.get("close_to_tray") and self.tray.running:
-            # 收进托盘继续运行；退出走托盘菜单或 hide_window 后的退出
-            return True
-        # 未开启关闭到托盘：真正退出
-        self.tray.stop()
-        os._exit(0)
-        return False
+            # 取消关闭，稍后隐藏到托盘（不能在 FormClosing 里同步 Hide）
+            threading.Timer(0.05, self._hide).start()
+            return False  # 取消关闭
+        return True  # 未开启关闭到托盘：正常退出
+
+    def _hide(self) -> None:
+        try:
+            if self.window is not None:
+                self.window.hide()
+        except Exception:
+            pass
 
 
 def main() -> None:
@@ -159,6 +162,7 @@ def main() -> None:
     )
 
     api.on_quit = lambda: setattr(bridge, "force_quit", True)
+    bridge.window = window
 
     window.events.closing += bridge.should_hide
     window.events.closed += tray.stop
