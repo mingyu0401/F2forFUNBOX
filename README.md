@@ -2,6 +2,8 @@
 
 Windows 桌面工具：批量解析 FUNBOX（QQ Xposed 模块）Sticker 目录中的表情包，用视觉大模型生成备注名并写入 Config。
 
+界面基于 pywebview（WebView2）+ HTML/CSS/JS，深色主题，适配高 DPI。
+
 基于 GPL-3.0 协议开源。
 
 ## 功能
@@ -43,11 +45,11 @@ Windows 桌面工具：批量解析 FUNBOX（QQ Xposed 模块）Sticker 目录�
 
 ```powershell
 pip install -r requirements.txt
-python app.py
+python webapp.py
 ```
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-构建产物位于 `dist/FUNBOXStickerTagger.exe`。
+构建产物位于 `dist/FUNBOXStickerTagger.exe`（需要系统已安装 WebView2 Runtime，Windows 11 自带）。

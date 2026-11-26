@@ -11,9 +11,14 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed `
     --name FUNBOXStickerTagger `
     --icon "assets\icon.ico" `
     --add-data "assets;assets" `
+    --add-data "web;web" `
     --hidden-import pystray `
     --hidden-import pystray._util.win32 `
-    app.py
+    --hidden-import webview `
+    --hidden-import webview.platforms.edgechromium `
+    --collect-all clr_loader `
+    --collect-all pythonnet `
+    webapp.py
 
 Write-Host ""
 Write-Host "构建完成：$PSScriptRoot\dist\FUNBOXStickerTagger.exe"
