@@ -165,7 +165,7 @@ def main() -> None:
 
     tray.start()
 
-    webview.start(debug=False)
+    webview.start(debug=False, gui="edgechromium" if sys.platform == "win32" else None)
     # webview 事件循环结束后确保进程完全退出（托盘是 daemon 线程）
     os._exit(0)
 
