@@ -22,6 +22,32 @@ def _settings_path() -> Path:
     return app_dir() / "settings.json"
 
 
+def results_path() -> Path:
+    """解析结果缓存（按 Sticker 目录分开存）。"""
+    return app_dir() / "results.json"
+
+
+def load_results() -> dict:
+    path = results_path()
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def save_results(results: dict) -> None:
+    path = results_path()
+    try:
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(results, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
 def default_settings() -> dict:
     return {
         "sticker_root": "",

@@ -7,7 +7,12 @@ if (-not $?) {
     python -m pip install pyinstaller
 }
 
-python -m PyInstaller --noconfirm --clean --onefile --windowed `
+$outDir = "C:\Users\Elaina\Downloads\F2forFUNBOXsticker"
+if (Test-Path $outDir) {
+    Remove-Item $outDir -Recurse -Force -Confirm:$false
+}
+
+python -m PyInstaller --noconfirm --clean --onedir --windowed `
     --name FUNBOXStickerTagger `
     --icon "assets\icon.ico" `
     --add-data "assets;assets" `
@@ -18,7 +23,8 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed `
     --hidden-import webview.platforms.edgechromium `
     --collect-all clr_loader `
     --collect-all pythonnet `
+    --distpath $outDir `
     webapp.py
 
 Write-Host ""
-Write-Host "构建完成：$PSScriptRoot\dist\FUNBOXStickerTagger.exe"
+Write-Host "构建完成：$outDir\FUNBOXStickerTagger\FUNBOXStickerTagger.exe"

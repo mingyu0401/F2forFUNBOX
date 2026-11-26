@@ -11,6 +11,7 @@ Windows 桌面工具：批量解析 FUNBOX（QQ Xposed 模块）Sticker 目录�
 - 自动扫描 `Storage` 中的 PNG / JPG / GIF / WebP 表情包，并匹配 `Config` 中的条目
 - 静态图和动图都支持；动图会抽取关键帧拼接后交给模型理解
 - 备注按「识别文字+极简概括+表达标签」拼接：无文字省略文字段，概括是这张表情画了什么的最简描述
+- 解析结果自动暂存，重开程序或重新扫描后仍会恢复，不会丢失
 - 批量解析，结果可逐条修改，再一键写入 Config
 - 只修改 `custom_title` 字段；同一个表情包出现在多个包时同步更新
 - 写入前自动备份到 `Sticker/ConfigBackup/<时间戳>/`
@@ -52,4 +53,4 @@ python webapp.py
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-构建产物位于 `dist/FUNBOXStickerTagger.exe`（需要系统已安装 WebView2 Runtime，Windows 11 自带）。
+构建产物位于 `dist/FUNBOXStickerTagger/`（目录版，整个文件夹一起复制使用；需要系统已安装 WebView2 Runtime，Windows 11 自带）。

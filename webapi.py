@@ -39,6 +39,8 @@ class Api:
         self._batch_total = 0
         self._events: list[dict] = []
         self._events_lock = threading.Lock()
+        self._results: dict[str, dict] = app_config.load_results()
+        self._results_lock = threading.Lock()
         self.on_settings_changed: Callable[[], None] | None = None
         self.on_quit: Callable[[], None] | None = None
 
@@ -161,16 +163,47 @@ class Api:
         thumbs: dict[str, str | None] = {}
         for item in result.items:
             thumbs[item.md5] = self._thumb_b64(item.path)
+        with self._results_lock:
+            cached = dict(self._results.get(self._results_key(), {}))
         return {
             "ok": True,
             "seq": seq,
             "root": str(result.root),
             "items": items,
             "thumbs": thumbs,
+            "cached": cached,
             "warnings": result.warnings,
             "missing_files": result.missing_files,
             "orphan_files": result.orphan_files,
         }
+
+    def _results_key(self) -> str:
+        return str(self._last_scan.root).lower() if self._last_scan else ""
+
+    def _remember(self, md5: str, data: dict) -> None:
+        """把解析结果写进内存缓存并落盘，重开程序仍可恢复。"""
+        key = self._results_key()
+        if not key:
+            return
+        with self._results_lock:
+            bucket = self._results.setdefault(key, {})
+            bucket[md5] = data
+            app_config.save_results(self._results)
+
+    def cached_results(self) -> dict:
+        """返回当前 Sticker 目录下已缓存（解析过）的结果。"""
+        key = self._results_key()
+        with self._results_lock:
+            return {"ok": True, "results": dict(self._results.get(key, {}))}
+
+    def clear_cached(self, md5: str) -> dict:
+        key = self._results_key()
+        with self._results_lock:
+            bucket = self._results.get(key)
+            if bucket and md5 in bucket:
+                bucket.pop(md5, None)
+                app_config.save_results(self._results)
+        return {"ok": True}
 
     # ------------------------------------------------------------- preview
     def preview(self, md5: str) -> dict:
@@ -254,18 +287,17 @@ class Api:
             except Exception as exc:
                 self._push("analyze_fail", token=token, md5=md5, error=str(exc))
                 return
-            self._push(
-                "analyze_ok",
-                token=token,
-                md5=md5,
-                title=result.title,
-                text=result.text,
-                summarize=result.summarize,
-                expression=result.expression,
-                raw=result.raw,
-                animated=result.is_animated,
-                frames=result.frame_count,
-            )
+            payload = {
+                "title": result.title,
+                "text": result.text,
+                "summarize": result.summarize,
+                "expression": result.expression,
+                "raw": result.raw,
+                "animated": result.is_animated,
+                "frames": result.frame_count,
+            }
+            self._remember(md5, payload)
+            self._push("analyze_ok", token=token, md5=md5, **payload)
 
         def manager() -> None:
             running: set = set()

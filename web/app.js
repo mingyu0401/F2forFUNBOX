@@ -182,13 +182,14 @@ $("d-reanalyze").addEventListener("click", async () => {
   await startAnalysis([state.current]);
 });
 
-$("d-clear").addEventListener("click", () => {
+$("d-clear").addEventListener("click", async () => {
   if (!state.current) return;
   const md5 = state.current;
   delete state.results[md5];
   delete state.errors[md5];
   delete state.newTitles[md5];
   delete state.status[md5];
+  await api.clear_cached(md5);
   renderTable();
   showDetail(md5);
 });
@@ -223,11 +224,20 @@ async function doScan() {
     state.selected.clear();
     state.current = null;
     state.results = {}; state.errors = {}; state.newTitles = {}; state.status = {};
+    // 恢复上次解析过的结果（暂存，重启后仍在）
+    const cached = r.cached || {};
+    for (const [md5, data] of Object.entries(cached)) {
+      state.results[md5] = data;
+      state.newTitles[md5] = data.title || "";
+      state.status[md5] = "done";
+    }
     renderTable();
     $("d-preview").innerHTML = "选择左侧表情包";
     $("d-meta").innerHTML = "";
     $("d-result").textContent = "尚未解析。";
+    const cachedCount = Object.keys(cached).length;
     let summary = `扫描完成：${r.items.length} 个表情包`;
+    if (cachedCount) summary += `（已恢复 ${cachedCount} 条解析结果）`;
     if (r.warnings && r.warnings.length) summary += "，" + r.warnings.join(" ");
     $("p-summary").textContent = summary;
     toast(`扫描完成：${r.items.length} 个表情包`);
@@ -404,12 +414,20 @@ $("apply").addEventListener("click", async () => {
   if (r.backup_dir) msg += `；备份：${r.backup_dir}`;
   if (r.errors && r.errors.length) toast(msg + `；${r.errors[0]}`, true);
   else toast(msg);
+  // 已写入的从暂存里移除
+  for (const md5 of Object.keys(titles)) {
+    delete state.newTitles[md5];
+    delete state.results[md5];
+    delete state.status[md5];
+    await api.clear_cached(md5);
+  }
   // 重新扫描以刷新当前备注
   const sr = await api.rescan_current();
   if (sr.ok) {
     state.items = sr.items;
     state.thumbs = sr.thumbs || {};
     renderTable();
+    if (state.current) showDetail(state.current);
   }
 });
 
