@@ -58,7 +58,7 @@ def default_settings() -> dict:
         "image_max_side": 1568,
         "skip_existing": False,
         "minimize_to_tray": False,
-        "close_to_tray": False,
+        "close_to_tray": True,
         "prompt": "",
         "models": [],
         "last_import_dir": "",
@@ -113,7 +113,7 @@ def load_settings() -> dict:
     settings["image_max_side"] = _clamp_int(data.get("image_max_side"), 1568, 512, 4096)
     settings["skip_existing"] = bool(data.get("skip_existing", False))
     settings["minimize_to_tray"] = bool(data.get("minimize_to_tray", False))
-    settings["close_to_tray"] = bool(data.get("close_to_tray", False))
+    settings["close_to_tray"] = bool(data.get("close_to_tray", True))
     widths = data.get("col_widths")
     if isinstance(widths, dict):
         settings["col_widths"] = {

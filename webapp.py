@@ -140,6 +140,10 @@ class CloseBridge:
             # 取消关闭，稍后隐藏到托盘（不能在 FormClosing 里同步 Hide）
             threading.Timer(0.05, self._hide).start()
             return False  # 取消关闭
+        # 没开托盘又要关窗：正在解析时先问一次，别把进度误丢了
+        if self.api._analysis_running:
+            threading.Timer(0.05, self._ask_close).start()
+            return False
         return True  # 未开启关闭到托盘：正常退出
 
     def _hide(self) -> None:
@@ -148,6 +152,17 @@ class CloseBridge:
                 self.window.hide()
         except Exception:
             pass
+
+    def _ask_close(self) -> None:
+        """让页面弹确认框；用户确认后走 quit_app 真正退出。"""
+        window = self.window
+        if window is None:
+            return
+        try:
+            window.evaluate_js("window.__confirmClose && window.__confirmClose()")
+        except Exception:
+            self.force_quit = True
+            self.tray.quit_app()
 
 
 def main() -> None:

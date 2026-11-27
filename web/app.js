@@ -397,6 +397,13 @@ function updatePacksCount() {
   $("packs-count").textContent = `已选 ${on} / ${names.length}`;
   $("packs-all").checked = on === names.length && names.length > 0;
   $("packs-all").indeterminate = on > 0 && on < names.length;
+  updatePacksHint();
+}
+
+/* 表头上直接标出「筛了几个包」，突出显示当前状态 */
+function updatePacksHint() {
+  const names = packNames();
+  $("packs-hint").textContent = state.packFilter ? ` ${state.packFilter.size}/${names.length}` : "";
 }
 
 function applyPackFilter() {
@@ -404,6 +411,7 @@ function applyPackFilter() {
   const names = packNames();
   if (state.packFilter && names.every((n) => state.packFilter.has(n))) state.packFilter = null;
   state.page = 1;
+  updatePacksHint();
   savePackFilter();
   rebuildView();
   renderTable();
@@ -565,16 +573,24 @@ $("d-reanalyze").addEventListener("click", async () => {
   await startAnalysis([state.current], true);  // 手动重解析：强制，不受「跳过已有备注」限制
 });
 
+/* 清除结果：选中多个时清这多个，只有一个就清当前这张 */
 $("d-clear").addEventListener("click", async () => {
-  if (!state.current) return;
-  const md5 = state.current;
-  delete state.results[md5];
-  delete state.errors[md5];
-  delete state.newTitles[md5];
-  delete state.status[md5];
-  await api.clear_cached(md5);
+  const ids = state.selected.size > 1
+    ? [...state.selected]
+    : (state.current ? [state.current] : []);
+  if (!ids.length) return;
+  for (const md5 of ids) {
+    delete state.results[md5];
+    delete state.errors[md5];
+    delete state.newTitles[md5];
+    delete state.status[md5];
+  }
+  if (ids.length > 1) await api.clear_cached_many(ids);
+  else await api.clear_cached(ids[0]);
+  markViewDirty();
   renderTable();
-  showDetail(md5);
+  if (state.current) showDetail(state.current);
+  toast(`已清除 ${ids.length} 个解析结果`);
 });
 
 /* ---------------- scan ---------------- */
@@ -615,6 +631,7 @@ async function doScan() {
     state.current = null;
     state.root = r.root || root;
     restorePackFilter(r.pack_filter);   // 这个目录上次选过哪些包就恢复成哪些，没记录则全选
+    updatePacksHint();
     markViewDirty();
     state.results = {}; state.errors = {}; state.newTitles = {}; state.status = {};
     // 恢复上次解析过的结果（暂存，重启后仍在）
@@ -645,6 +662,31 @@ $("analyze-sel").addEventListener("click", async () => {
   if (state.analysisRunning) return;
   if (!state.selected.size) { toast("请先在列表中选择表情包", true); return; }
   await startAnalysis([...state.selected]);
+});
+
+/* 一键选中「当前视图下没备注、也没解析结果」的图片 */
+$("select-unparsed").addEventListener("click", () => {
+  ensureView();
+  const targets = state.view.filter(
+    (i) => i.has_file && !i.current_title && !state.results[i.md5]);
+  if (!targets.length) { toast("当前视图下没有「未解析且无备注」的图片", true); return; }
+  state.selected = new Set(targets.map((i) => i.md5));
+  renderTable();
+  toast(`已选中 ${targets.length} 个未解析项`);
+});
+
+/* Ctrl+A 选中当前视图下全部图片 */
+document.addEventListener("keydown", (ev) => {
+  if (!(ev.ctrlKey || ev.metaKey) || String(ev.key).toLowerCase() !== "a") return;
+  const el = ev.target;
+  if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" ||
+             el.tagName === "SELECT" || el.isContentEditable)) return;
+  ev.preventDefault();
+  ensureView();
+  if (!state.view.length) return;
+  state.selected = new Set(state.view.map((i) => i.md5));
+  renderTable();
+  toast(`已选中当前视图全部 ${state.selected.size} 个`);
 });
 
 $("analyze-all").addEventListener("click", async () => {
@@ -694,11 +736,14 @@ async function startAnalysis(md5List, force = false) {
   if (skipped.length) toast(`按设置跳过 ${skipped.length} 个已有备注的表情包`);
   $("stop").disabled = false;
   setButtonsDisabled(true);
+  updateRunInfo(null);
+  showRunbar(true);
   renderTable();
 }
 
 function setButtonsDisabled(dis) {
-  ["analyze-sel", "analyze-all", "apply", "scan", "browse"].forEach((id) => ($(id).disabled = dis));
+  ["analyze-sel", "analyze-all", "apply", "scan", "browse", "select-unparsed"]
+    .forEach((id) => ($(id).disabled = dis));
   $("path").disabled = dis;
 }
 
@@ -706,12 +751,38 @@ function updateProgress() {
   const pct = state.batchTotal ? (state.batchDone / state.batchTotal) * 100 : 0;
   $("p-fill").style.width = pct + "%";
   $("p-text").textContent = state.batchTotal ? `${state.batchDone} / ${state.batchTotal}` : "";
+  $("run-fill").style.width = pct + "%";
+  $("run-count").textContent = state.batchTotal
+    ? `${state.batchDone} / ${state.batchTotal}` : "";
 }
+
+/* 顶部「正在解析哪个包、哪张图」的状态条 */
+function showRunbar(show) {
+  $("runbar").classList.toggle("show", !!show);
+}
+
+function updateRunInfo(md5) {
+  const item = md5 ? state.itemMap.get(md5) : null;
+  $("run-pack").textContent = item ? (item.packs_list || []).join("、") : "";
+  $("run-file").textContent = md5 ? md5.slice(0, 12) + "…" : "";
+}
+
+/* 关窗前确认：只在解析中且没开「关闭到托盘」时由后端调用 */
+window.__confirmClose = async () => {
+  const left = Math.max(0, state.batchTotal - state.batchDone);
+  const go = await confirmBox(
+    "正在解析",
+    `还有 ${left} 张没解析完，关闭窗口会中断当前任务（已完成的结果会保留）。确定关闭吗？`);
+  if (go) {
+    try { await api.quit_app(); } catch (e) { /* 忽略 */ }
+  }
+};
 
 function finishBatch(cancelled, counts = null) {
   state.analysisRunning = false;
   state.batchTotal = 0;
   $("stop").disabled = true;
+  showRunbar(false);
   setButtonsDisabled(false);
   // 正常路径按本地状态统计；事件被丢弃时改用后端计数
   const ok = counts && typeof counts.ok === "number"
@@ -737,7 +808,12 @@ function handleEvent(data) {
   const md5 = data.md5;
   switch (data.event) {
     case "analyze_start":
-      if (md5) { state.status[md5] = "running"; scheduleRender(); if (state.current === md5) showDetail(md5); }
+      if (md5) {
+        state.status[md5] = "running";
+        updateRunInfo(md5);
+        scheduleRender();
+        if (state.current === md5) showDetail(md5);
+      }
       break;
     case "analyze_ok":
       if (md5) {
@@ -803,6 +879,7 @@ async function pollEvents() {
         state.batchDone = r.done || 0;
         setButtonsDisabled(true);
         $("stop").disabled = false;
+        showRunbar(true);
         renderTable();
       } else if (state.analysisRunning && r.running) {
         // 事件可能被丢弃，用后端计数校准进度
@@ -1118,7 +1195,7 @@ $("m-test").addEventListener("click", async () => {
 });
 
 /* ---------------- init ---------------- */
-const APP_VERSION = "v2.5.3";
+const APP_VERSION = "v2.5.4";
 
 (async function init() {
   try {

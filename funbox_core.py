@@ -20,6 +20,8 @@ class FunboxError(Exception):
 class StickerItem:
     md5: str
     path: Path | None
+    mtime: float = 0.0
+    size: int = 0
     titles: dict[str, str] = field(default_factory=dict)
     pack_ids: list[str] = field(default_factory=list)
     pack_names: list[str] = field(default_factory=list)
@@ -206,7 +208,17 @@ def scan_sticker_folder(root: str | Path) -> ScanResult:
             pack_id = str(entry.get("from") or fallback_pack_id).strip() or fallback_pack_id
             item = items.get(md5)
             if item is None:
-                item = StickerItem(md5=md5, path=storage_map.get(md5))
+                path = storage_map.get(md5)
+                mtime = 0.0
+                size = 0
+                if path is not None:
+                    try:
+                        stat = path.stat()
+                        mtime = stat.st_mtime
+                        size = stat.st_size
+                    except OSError:
+                        pass
+                item = StickerItem(md5=md5, path=path, mtime=mtime, size=size)
                 items[md5] = item
                 order.append(md5)
             if pack_id not in item.pack_ids:

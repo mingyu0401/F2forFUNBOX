@@ -17,7 +17,7 @@ import funbox_core
 import vision
 
 APP_TITLE = "FUNBOX 表情备注助手"
-APP_VERSION = "2.5.3"
+APP_VERSION = "2.5.4"
 REPO_URL = "https://github.com/mingyu0401/F2forFUNBOX"
 MAIBOT_URL = "https://github.com/Mai-with-u/MaiBot"
 LICENSE_URL = "https://www.gnu.org/licenses/gpl-3.0.html"
@@ -64,23 +64,14 @@ class Api:
 
     @staticmethod
     def _item_dict(item: funbox_core.StickerItem) -> dict:
-        mtime = 0
-        size = 0
-        if item.path is not None:
-            try:
-                stat = item.path.stat()
-                mtime = int(stat.st_mtime)
-                size = int(stat.st_size)
-            except OSError:
-                pass
         return {
             "md5": item.md5,
             "packs": "、".join(item.pack_names),
             "packs_list": list(item.pack_names),
             "current_title": item.current_title,
             "has_file": item.path is not None,
-            "mtime": mtime,
-            "size": size,
+            "mtime": int(item.mtime or 0),
+            "size": int(item.size or 0),
         }
 
     def _thumb_b64(self, path: Path | None) -> str | None:
@@ -397,6 +388,25 @@ class Api:
         return self._item_index.get(md5)
 
     # ------------------------------------------------------------ analysis
+    @staticmethod
+    def _group_by_pack(items: list[funbox_core.StickerItem]) -> list[funbox_core.StickerItem]:
+        """同一所属包的图片排在一起，包内按修改时间从新到旧。
+
+        包与包之间沿用传入顺序（也就是列表当前排序下的先后），
+        这样从列表看着的顺序和实际解析顺序对得上。
+        """
+        pack_rank: dict[str, int] = {}
+        for item in items:
+            key = item.pack_names[0] if item.pack_names else ""
+            pack_rank.setdefault(key, len(pack_rank))
+        return sorted(
+            items,
+            key=lambda it: (
+                pack_rank[it.pack_names[0] if it.pack_names else ""],
+                -(it.mtime or 0),
+            ),
+        )
+
     def analyze(self, md5_list: list[str], force: bool = False) -> dict:
         if self._analysis_running:
             return {"ok": False, "error": "已有解析任务在进行。"}
@@ -405,10 +415,19 @@ class Api:
             return {"ok": False, "error": "尚未配置视觉模型。"}
         items = []
         if self._last_scan is not None:
-            wanted = {str(m).strip().upper() for m in md5_list}
-            items = [item for item in self._last_scan.items if item.md5 in wanted and item.path]
+            index = {item.md5: item for item in self._last_scan.items}
+            seen: set[str] = set()
+            for raw in md5_list or []:
+                md5 = str(raw).strip().upper()
+                if md5 in seen:
+                    continue
+                seen.add(md5)
+                item = index.get(md5)
+                if item is not None and item.path is not None:
+                    items.append(item)
         if not items:
             return {"ok": False, "error": "没有可解析的图片文件。"}
+        items = self._group_by_pack(items)
 
         # 「跳过已有备注」同样作用于解析阶段：Config 里已有 custom_title 的不再调模型
         skipped: list[str] = []

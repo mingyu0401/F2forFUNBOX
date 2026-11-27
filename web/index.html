@@ -92,7 +92,28 @@ select {
 .btn.orange { background: var(--orange-dk); color: #fff; }
 .btn.ghost { background: var(--panel); color: var(--muted); }
 .btn.danger { background: transparent; color: var(--red); }
+.btn.stop { background: #a33a3a; color: #fff; font-weight: 600; }
+.btn.stop:disabled { background: var(--panel2); color: var(--muted); }
 .toolbar .spacer { flex: 1; }
+
+/* 解析中的醒目状态条 */
+.runbar {
+  display: none; align-items: center; gap: 10px;
+  margin: 8px 16px 0; padding: 7px 12px;
+  background: #2f3a34; border: 1px solid #3f5a49; border-radius: 8px;
+  font-size: 13px; color: var(--text);
+}
+.runbar.show { display: flex; }
+.runbar-dot {
+  width: 8px; height: 8px; border-radius: 50%; background: var(--accent);
+  animation: pulse 1.2s ease-in-out infinite; flex: 0 0 auto;
+}
+@keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: .25 } }
+.runbar-label { color: var(--accent); font-weight: 600; }
+.runbar-pack { color: var(--yellow); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.runbar-file { color: var(--muted); font-family: Consolas, monospace; font-size: 12px; }
+.runbar-bar { width: 180px; height: 7px; margin-left: auto; }
+.runbar-count { color: var(--text); font-variant-numeric: tabular-nums; }
 
 /* ---------- layout ---------- */
 .main {
@@ -151,8 +172,11 @@ thead th {
   user-select: none;
 }
 #list-table thead th { position: sticky; overflow: hidden; }
-thead th.sortable, thead th.menu-th { cursor: pointer; }
-thead th.sortable:hover, thead th.menu-th:hover { color: var(--text); }
+thead th.sortable, thead th.menu-th { cursor: pointer; color: var(--accent); }
+thead th.sortable:hover { color: var(--text); }
+#list-table thead th.menu-th { background: #33403a; }
+#list-table thead th.menu-th:hover { background: #3c4c44; }
+thead th.menu-th .packs-hint { color: var(--muted); font-weight: 400; margin-left: 4px; }
 thead th .ind { margin-left: 3px; color: var(--accent); font-size: 10px; }
 thead th.menu-th .caret { margin-left: 3px; font-size: 10px; opacity: .7; }
 thead th .rz {
@@ -367,9 +391,19 @@ td.muted { color: var(--muted); }
     <select id="model"></select>
     <button class="btn accent" id="analyze-sel">解析选中</button>
     <button class="btn" id="analyze-all">解析全部</button>
-    <button class="btn ghost" id="stop" disabled>停止</button>
+    <button class="btn ghost" id="select-unparsed">选择未解析</button>
+    <button class="btn stop" id="stop" disabled>■ 停止</button>
     <div class="spacer"></div>
     <button class="btn orange" id="apply">写入 Config</button>
+  </div>
+
+  <div class="runbar" id="runbar">
+    <span class="runbar-dot"></span>
+    <span class="runbar-label">正在解析</span>
+    <span class="runbar-pack" id="run-pack"></span>
+    <span class="runbar-file" id="run-file"></span>
+    <div class="progress runbar-bar"><div class="fill" id="run-fill"></div></div>
+    <span class="runbar-count" id="run-count"></span>
   </div>
 
   <div class="main">
@@ -393,7 +427,7 @@ td.muted { color: var(--muted); }
               <th class="sortable" data-sort="file">文件<span class="ind"></span><span class="rz"></span></th>
               <th class="sortable" data-sort="size">大小<span class="ind"></span><span class="rz"></span></th>
               <th class="sortable" data-sort="mtime">修改时间<span class="ind"></span><span class="rz"></span></th>
-              <th class="menu-th" data-menu="packs">所属包<span class="caret">▾</span><span class="rz"></span></th>
+              <th class="menu-th" data-menu="packs">所属包<span class="packs-hint" id="packs-hint"></span><span class="caret">▾</span><span class="rz"></span></th>
               <th class="sortable" data-sort="title">当前备注<span class="ind"></span><span class="rz"></span></th>
               <th class="sortable" data-sort="newtitle">新备注<span class="ind"></span><span class="rz"></span></th>
               <th class="sortable" data-sort="status">状态<span class="ind"></span><span class="rz"></span></th>
