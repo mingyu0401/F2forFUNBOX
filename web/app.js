@@ -33,6 +33,7 @@ const state = {
   batchDone: 0,
   page: 1,
   pageSize: 200,
+  root: "",             // 当前扫描的 Sticker 目录（所属包筛选按目录记忆）
   sortKey: "mtime",     // 默认按修改时间
   sortDir: -1,          // -1 从新到旧
   packFilter: null,     // null = 全部；否则是选中的包名 Set
@@ -100,6 +101,7 @@ function md5HasFile(md5) {
 function itemSortValue(item, key) {
   switch (key) {
     case "mtime": return item.mtime || 0;
+    case "size": return item.size || 0;
     case "file": return item.md5;
     case "title": return item.current_title ? 1 : 0;
     case "newtitle": {
@@ -165,6 +167,13 @@ function fmtTime(ts) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
+function fmtSize(bytes) {
+  if (!bytes) return "—";
+  if (bytes < 1024) return bytes + " B";
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+  return (bytes / 1024 / 1024).toFixed(2) + " MB";
+}
+
 function ensureView() {
   if (state.viewDirty) rebuildView();
 }
@@ -182,7 +191,8 @@ function renderTable() {
     const sel = state.selected.has(item.md5) ? " selected" : "";
     return `<tr data-md5="${item.md5}" class="${sel}">
       <td class="thumb">${thumb}</td>
-      <td class="muted">${esc(item.md5.slice(0, 10))}…</td>
+      <td class="muted" title="${esc(item.md5)}">${esc(item.md5)}</td>
+      <td class="muted">${fmtSize(item.size)}</td>
       <td class="muted">${fmtTime(item.mtime)}</td>
       <td>${esc(item.packs)}</td>
       <td class="muted">${item.current_title ? esc(item.current_title) : "—"}</td>
@@ -290,17 +300,21 @@ $("p-jump").addEventListener("change", () => {
 /* ---------------- 表头排序 / 拖动列宽 / 所属包筛选 ---------------- */
 const COL_MIN = 52;
 
-/* 拖动列宽：按 colgroup 的 col 宽度算，持久化到 localStorage */
-(function initColumnResize() {
-  const table = $("list-table");
-  const cols = [...table.querySelectorAll("colgroup col")];
-  const saved = (() => {
-    try { return JSON.parse(localStorage.getItem("f2.colwidths") || "{}"); } catch (e) { return {}; }
-  })();
-  cols.forEach((col) => {
-    const w = parseInt(saved[col.dataset.col], 10);
+/* 拖动列宽：按 colgroup 的 col 宽度算。
+   WebView2 的 localStorage 不跨重启，列宽只能存后端设置。 */
+const tableCols = [...$("list-table").querySelectorAll("colgroup col")];
+
+function applyColWidths(widths) {
+  if (!widths) return;
+  tableCols.forEach((col) => {
+    const w = parseInt(widths[col.dataset.col], 10);
     if (w > 0) col.style.width = w + "px";
   });
+}
+
+(function initColumnResize() {
+  const table = $("list-table");
+  const cols = tableCols;
 
   table.querySelectorAll("thead th .rz").forEach((handle, idx) => {
     handle.addEventListener("mousedown", (ev) => {
@@ -325,7 +339,8 @@ const COL_MIN = 52;
         cols.forEach((c) => {
           if (c.dataset.col) widths[c.dataset.col] = Math.round(c.getBoundingClientRect().width);
         });
-        try { localStorage.setItem("f2.colwidths", JSON.stringify(widths)); } catch (e) {}
+        if (state.settings) state.settings.col_widths = widths;
+        if (api) api.save_col_widths(widths).catch(() => {});
       };
       document.addEventListener("mousemove", move);
       document.addEventListener("mouseup", up);
@@ -335,7 +350,7 @@ const COL_MIN = 52;
 
 /* 表头点击排序：同一列再点切换方向，换列时用各列的自然默认方向
    有内容的（有备注 / 已解析）默认排在前面，和「状态」一致 */
-const SORT_DEFAULT_DIR = { mtime: -1, file: 1, title: -1, newtitle: -1, status: 1 };
+const SORT_DEFAULT_DIR = { mtime: -1, size: -1, file: 1, title: -1, newtitle: -1, status: 1 };
 $("list-table").querySelectorAll("thead th.sortable").forEach((th) => {
   th.addEventListener("click", (ev) => {
     if (ev.target.classList.contains("rz")) return;
@@ -389,6 +404,7 @@ function applyPackFilter() {
   const names = packNames();
   if (state.packFilter && names.every((n) => state.packFilter.has(n))) state.packFilter = null;
   state.page = 1;
+  savePackFilter();
   rebuildView();
   renderTable();
 }
@@ -437,6 +453,22 @@ $("packs-all").addEventListener("change", () => {
   applyPackFilter();
 });
 
+/* 所属包筛选按 Sticker 目录分别记住（存后端设置），下次打开同一目录时恢复 */
+function restorePackFilter(saved) {
+  state.packFilter = null;
+  if (!Array.isArray(saved) || !saved.length) return;
+  const names = packNames();
+  const set = new Set(saved.filter((n) => names.includes(n)));
+  if (!set.size) return;                       // 记录里的包都没了，当作全选
+  state.packFilter = set.size === names.length ? null : set;
+}
+
+function savePackFilter() {
+  if (!api || !state.root) return;
+  const names = state.packFilter ? [...state.packFilter] : [];
+  api.save_pack_filter(names).catch(() => {});
+}
+
 /* 点击别处收起包列表 */
 document.addEventListener("mousedown", (ev) => {
   const menu = $("packs-menu");
@@ -447,6 +479,34 @@ document.addEventListener("mousedown", (ev) => {
 });
 
 /* ---------------- detail ---------------- */
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (e) {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok;
+    } catch (e2) {
+      return false;
+    }
+  }
+}
+
+$("d-meta").addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("[data-copy]");
+  if (!btn) return;
+  const ok = await copyText(btn.dataset.copy || "");
+  toast(ok ? "路径已复制" : "复制失败，可以手动选中路径复制", !ok);
+});
+
 async function showDetail(md5) {
   const item = state.itemMap.get(md5);
   if (!item) return;
@@ -465,13 +525,18 @@ async function showDetail(md5) {
   try {
     const p = await api.preview(md5);
     if (p.ok) {
-      $("d-preview").innerHTML = p.image ? `<img src="${p.image}">` : "无图片";
-      const size = p.width ? `${p.width}×${p.height}` : "";
+      // 动图后端给的是原图 data URL，浏览器会自己播放；静态图是压缩后的预览
+      $("d-preview").innerHTML = p.image ? `<img src="${esc(p.image)}" alt="">` : "无图片";
+      const dim = p.width ? `${p.width}×${p.height}` : "";
       const frames = p.frames > 1 ? ` · ${p.frames} 帧` : "";
       $("d-meta").innerHTML =
         `<b>${esc(p.path ? p.path.split(/[\\/]/).pop() : item.md5)}</b><br>` +
         `所属包：${esc(item.packs)}${p.format ? " · " + esc(p.format) : ""}${frames}` +
-        (size ? ` · ${size}` : "") + (p.path ? `<br>${esc(p.path)}` : "");
+        (dim ? ` · ${dim}` : "") + ` · <span class="nowrap">${fmtSize(item.size)}</span>` +
+        (p.path
+          ? `<div class="path-row"><span class="path" title="${esc(p.path)}">${esc(p.path)}</span>` +
+            `<a class="link" data-copy="${esc(p.path)}">复制路径</a></div>`
+          : "");
     } else {
       $("d-preview").textContent = p.error || "无法加载预览";
     }
@@ -548,7 +613,8 @@ async function doScan() {
     state.page = 1;
     state.selected.clear();
     state.current = null;
-    state.packFilter = null;   // 重新扫描后默认全选
+    state.root = r.root || root;
+    restorePackFilter(r.pack_filter);   // 这个目录上次选过哪些包就恢复成哪些，没记录则全选
     markViewDirty();
     state.results = {}; state.errors = {}; state.newTitles = {}; state.status = {};
     // 恢复上次解析过的结果（暂存，重启后仍在）
@@ -1052,7 +1118,7 @@ $("m-test").addEventListener("click", async () => {
 });
 
 /* ---------------- init ---------------- */
-const APP_VERSION = "v2.5.2";
+const APP_VERSION = "v2.5.3";
 
 (async function init() {
   try {
@@ -1064,6 +1130,7 @@ const APP_VERSION = "v2.5.2";
     if (r.ok) {
       state.settings = r.settings;
       if (r.settings.sticker_root) $("path").value = r.settings.sticker_root;
+      applyColWidths(r.settings.col_widths);
       fillModelSelect(r.settings);
       startPolling();
       if (r.settings.sticker_root) doScan();

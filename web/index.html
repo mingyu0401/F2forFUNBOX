@@ -183,6 +183,11 @@ td.muted { color: var(--muted); }
 }
 .preview img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .meta { color: var(--muted); font-size: 12px; word-break: break-all; line-height: 1.6; }
+.meta .nowrap { white-space: nowrap; }
+.meta .path-row { display: flex; gap: 8px; align-items: flex-start; margin-top: 2px; }
+.meta .path-row .path { flex: 1; user-select: text; cursor: text; }
+.meta .path-row .link { color: #6cb6ff; cursor: pointer; white-space: nowrap; text-decoration: none; }
+.meta .path-row .link:hover { text-decoration: underline; }
 .meta b { color: var(--text); font-size: 13px; }
 .field-row { display: flex; align-items: center; gap: 8px; }
 .field-row label { color: var(--muted); font-size: 13px; white-space: nowrap; }
@@ -374,6 +379,7 @@ td.muted { color: var(--muted); }
           <colgroup>
             <col data-col="thumb" style="width:52px">
             <col data-col="file" style="width:130px">
+            <col data-col="size" style="width:88px">
             <col data-col="mtime" style="width:132px">
             <col data-col="packs" style="width:210px">
             <col data-col="title" style="width:180px">
@@ -385,6 +391,7 @@ td.muted { color: var(--muted); }
             <tr>
               <th>预览<span class="rz"></span></th>
               <th class="sortable" data-sort="file">文件<span class="ind"></span><span class="rz"></span></th>
+              <th class="sortable" data-sort="size">大小<span class="ind"></span><span class="rz"></span></th>
               <th class="sortable" data-sort="mtime">修改时间<span class="ind"></span><span class="rz"></span></th>
               <th class="menu-th" data-menu="packs">所属包<span class="caret">▾</span><span class="rz"></span></th>
               <th class="sortable" data-sort="title">当前备注<span class="ind"></span><span class="rz"></span></th>

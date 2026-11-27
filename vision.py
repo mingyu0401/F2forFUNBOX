@@ -251,10 +251,16 @@ def chat_completion(
                 parts.append(part)
         content = "".join(parts)
     if not isinstance(content, str) or not content.strip():
-        fallback = message.get("reasoning_content") or first.get("text")
-        content = fallback if isinstance(fallback, str) else ""
+        # 绝不能拿 reasoning_content 顶替：那是模型的思考过程，
+        # 里面有草稿式的片段，会被当成备注写进去。
+        legacy = first.get("text")
+        content = legacy if isinstance(legacy, str) else ""
     if not content.strip():
-        raise VisionError("模型返回了空内容。")
+        if str(first.get("finish_reason") or "") == "length":
+            raise VisionError("输出被截断：思考过程占满了输出上限。请调低思考强度或调大 max_tokens。")
+        raise VisionError("模型返回了空内容，可能思考过程占满了输出上限。")
+    if str(first.get("finish_reason") or "") == "length" and "{" not in content:
+        raise VisionError("输出被截断：思考过程占满了输出上限。请调低思考强度或调大 max_tokens。")
     return content
 
 
@@ -324,17 +330,31 @@ def _first_value(obj: dict, keys: list[str]):
     return ""
 
 
+_ANSWER_KEYS = (
+    "text", "ocr", "文字", "识别文字", "words",
+    "summarize", "summary", "概括", "极简概括", "描述主体",
+    "expression", "emotion", "meaning", "description", "tags",
+    "表达", "表达信息", "情绪", "语义",
+)
+
+
 def _find_json_object(text: str) -> dict | None:
+    """取最后一个包含答案字段的 JSON 对象。
+
+    模型偶尔会先在正文里写一段草稿 JSON 再给正式答案，
+    取最后一个更像是最终结果。
+    """
+    found = None
     start = text.find("{")
     while start != -1:
         try:
             obj, _ = json.JSONDecoder().raw_decode(text[start:])
-            if isinstance(obj, dict):
-                return obj
+            if isinstance(obj, dict) and any(k in obj for k in _ANSWER_KEYS):
+                found = obj
         except ValueError:
             pass
         start = text.find("{", start + 1)
-    return None
+    return found
 
 
 def parse_model_output(raw: str) -> tuple[str, str, str]:
@@ -394,10 +414,9 @@ def parse_model_output(raw: str) -> tuple[str, str, str]:
     summarize = _clean_text(summarize, 12)
     expression = _clean_text(expression, 50)
 
-    if not ocr and not expression:
-        expression = _clean_text(text, 50)
-    if not ocr and not expression:
-        raise VisionError("模型返回中没有可用的文字或表达信息。")
+    if not ocr and not expression and not summarize:
+        # 宁可报错也不要拿整段解释当备注写进去
+        raise VisionError("模型没有按要求返回 JSON（text/summarize/expression）。可调低思考强度或检查提示词。")
     return ocr, summarize, expression
 
 
@@ -435,7 +454,8 @@ def analyze_sticker(
             }
         ],
         timeout=timeout,
-        max_tokens=800,
+        # 思考过程也算在输出里，800 在高思考强度下会被吃光导致 JSON truncated
+        max_tokens=2000,
     )
     text, summarize, expression = parse_model_output(raw)
     title = compose_title(text, summarize, expression, separator)

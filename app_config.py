@@ -62,6 +62,8 @@ def default_settings() -> dict:
         "prompt": "",
         "models": [],
         "last_import_dir": "",
+        "col_widths": {},
+        "pack_filters": {},
     }
 
 
@@ -112,6 +114,18 @@ def load_settings() -> dict:
     settings["skip_existing"] = bool(data.get("skip_existing", False))
     settings["minimize_to_tray"] = bool(data.get("minimize_to_tray", False))
     settings["close_to_tray"] = bool(data.get("close_to_tray", False))
+    widths = data.get("col_widths")
+    if isinstance(widths, dict):
+        settings["col_widths"] = {
+            str(k): _clamp_int(v, 0, 0, 4000) for k, v in widths.items() if _clamp_int(v, 0, 0, 4000) > 0
+        }
+    filters = data.get("pack_filters")
+    if isinstance(filters, dict):
+        settings["pack_filters"] = {
+            str(k): [str(n) for n in v]
+            for k, v in filters.items()
+            if isinstance(v, list)
+        }
     models = []
     if isinstance(data.get("models"), list):
         for entry in data["models"]:

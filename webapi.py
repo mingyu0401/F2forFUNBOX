@@ -17,7 +17,7 @@ import funbox_core
 import vision
 
 APP_TITLE = "FUNBOX 表情备注助手"
-APP_VERSION = "2.5.2"
+APP_VERSION = "2.5.3"
 REPO_URL = "https://github.com/mingyu0401/F2forFUNBOX"
 MAIBOT_URL = "https://github.com/Mai-with-u/MaiBot"
 LICENSE_URL = "https://www.gnu.org/licenses/gpl-3.0.html"
@@ -65,9 +65,12 @@ class Api:
     @staticmethod
     def _item_dict(item: funbox_core.StickerItem) -> dict:
         mtime = 0
+        size = 0
         if item.path is not None:
             try:
-                mtime = int(item.path.stat().st_mtime)
+                stat = item.path.stat()
+                mtime = int(stat.st_mtime)
+                size = int(stat.st_size)
             except OSError:
                 pass
         return {
@@ -77,6 +80,7 @@ class Api:
             "current_title": item.current_title,
             "has_file": item.path is not None,
             "mtime": mtime,
+            "size": size,
         }
 
     def _thumb_b64(self, path: Path | None) -> str | None:
@@ -148,6 +152,7 @@ class Api:
             "close_to_tray": bool(s.get("close_to_tray", False)),
             "prompt": str(s.get("prompt", "") or ""),
             "default_prompt": vision.PROMPT_RULES,
+            "col_widths": dict(s.get("col_widths") or {}),
             "models": [
                 {
                     "id": m.get("id", ""),
@@ -202,7 +207,38 @@ class Api:
             "warnings": result.warnings,
             "missing_files": result.missing_files,
             "orphan_files": result.orphan_files,
+            # 这个目录上次筛过哪些包，前端扫描后直接恢复
+            "pack_filter": (self._settings.get("pack_filters") or {}).get(str(result.root)),
         }
+
+    def save_pack_filter(self, names: list[str]) -> dict:
+        """记住当前 Sticker 目录的所属包筛选；空列表表示不过滤。"""
+        if self._last_scan is None:
+            return {"ok": False, "error": "请先扫描 Sticker 文件夹。"}
+        root = str(self._last_scan.root)
+        with self._lock:
+            filters = self._settings.setdefault("pack_filters", {})
+            if names:
+                filters[root] = [str(n) for n in names]
+            else:
+                filters.pop(root, None)
+            self._save()
+        return {"ok": True}
+
+    def save_col_widths(self, widths: dict) -> dict:
+        """记住列宽（localStorage 在 WebView2 里不跨重启，只能存后端）。"""
+        cleaned = {}
+        for key, value in (widths or {}).items():
+            try:
+                width = int(value)
+            except (TypeError, ValueError):
+                continue
+            if width > 0:
+                cleaned[str(key)] = max(40, min(4000, width))
+        with self._lock:
+            self._settings["col_widths"] = cleaned
+            self._save()
+        return {"ok": True}
 
     def thumbs_for(self, md5_list: list[str]) -> dict:
         """按需生成缩略图：只给前端当前可见的那一页。
@@ -308,13 +344,39 @@ class Api:
                     meta["width"], meta["height"] = image.size
             except Exception:
                 pass
+        # 动图给原图（内联成 data URL）浏览器才会播放；太大时退回静态预览
+        image = self._preview_b64(path)
+        if meta["frames"] > 1 and path is not None:
+            original = self._original_b64(path)
+            if original:
+                image = original
         return {
             "ok": True,
             "md5": md5,
-            "image": self._preview_b64(path),
+            "image": image,
             "path": str(path) if path else "",
             **meta,
         }
+
+    def _original_b64(self, path: Path, limit: int = 8 * 1024 * 1024) -> str:
+        """原图内联成 data URL。file:// 子资源在 WebView2 里会被拦，只能这么给。"""
+        try:
+            data = path.read_bytes()
+        except OSError:
+            return ""
+        if len(data) > limit:
+            return ""
+        suffix = path.suffix.lower()
+        mime = {
+            ".gif": "image/gif",
+            ".png": "image/png",
+            ".webp": "image/webp",
+            ".apng": "image/apng",
+            ".jpg": "image/jpeg",
+            ".jpeg": "image/jpeg",
+            ".bmp": "image/bmp",
+        }.get(suffix, "image/gif")
+        return f"data:{mime};base64," + base64.b64encode(data).decode("ascii")
 
     def open_image(self, md5: str) -> dict:
         item = self._find_item(md5)
