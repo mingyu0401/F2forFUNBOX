@@ -17,9 +17,11 @@ import funbox_core
 import vision
 
 APP_TITLE = "FUNBOX 表情备注助手"
-APP_VERSION = "2.2.0"
+APP_VERSION = "2.3.0"
 
 MAX_ITEMS_PER_EVENT = 50
+RESULTS_SAVE_INTERVAL = 10.0  # 结果落盘最小间隔（秒）
+EVENT_QUEUE_MAX = 3000  # 窗口在托盘时前端不轮询，事件队列必须有界
 
 
 class Api:
@@ -35,12 +37,20 @@ class Api:
         self._cancel = threading.Event()
         self._analysis_running = False
         self._last_scan: funbox_core.ScanResult | None = None
+        self._item_index: dict[str, funbox_core.StickerItem] | None = None
         self._thumb_seq = 0
+        self._thumb_cache: dict[str, str | None] = {}
         self._batch_total = 0
+        self._batch_done = 0
+        self._batch_ok = 0
+        self._batch_fail = 0
         self._events: list[dict] = []
         self._events_lock = threading.Lock()
+        self._events_overflow = False
         self._results: dict[str, dict] = app_config.load_results()
         self._results_lock = threading.Lock()
+        self._results_dirty = False
+        self._results_timer: threading.Timer | None = None
         self.on_settings_changed: Callable[[], None] | None = None
         self.on_quit: Callable[[], None] | None = None
 
@@ -158,13 +168,11 @@ class Api:
         except funbox_core.FunboxError as exc:
             return {"ok": False, "error": str(exc), "seq": seq}
         self._last_scan = result
+        self._item_index = None
+        self._thumb_cache.clear()
         self._settings["sticker_root"] = str(root)
         self._save()
         items = [self._item_dict(item) for item in result.items]
-        # 缩略图分批推送，避免一次返回过大 JSON
-        thumbs: dict[str, str | None] = {}
-        for item in result.items:
-            thumbs[item.md5] = self._thumb_b64(item.path)
         with self._results_lock:
             cached = dict(self._results.get(self._results_key(), {}))
         return {
@@ -172,15 +180,56 @@ class Api:
             "seq": seq,
             "root": str(result.root),
             "items": items,
-            "thumbs": thumbs,
             "cached": cached,
             "warnings": result.warnings,
             "missing_files": result.missing_files,
             "orphan_files": result.orphan_files,
         }
 
+    def thumbs_for(self, md5_list: list[str]) -> dict:
+        """按需生成缩略图：只给前端当前可见的那一页。
+
+        一次性返回全部缩略图在几千张规模下会让 JS 桥卡死，所以改成按页取。
+        """
+        wanted = [str(m).strip().upper() for m in (md5_list or [])]
+        if len(self._thumb_cache) > 2000:
+            self._thumb_cache.clear()
+        out: dict[str, str | None] = {}
+        for md5 in wanted:
+            if md5 in self._thumb_cache:
+                out[md5] = self._thumb_cache[md5]
+                continue
+            item = self._find_item(md5)
+            data = self._thumb_b64(item.path) if item is not None else None
+            self._thumb_cache[md5] = data
+            out[md5] = data
+        return {"ok": True, "thumbs": out}
+
     def _results_key(self) -> str:
         return str(self._last_scan.root).lower() if self._last_scan else ""
+
+    def _schedule_results_save(self) -> None:
+        """结果落盘节流：每张图都全量重写 results.json，几千张会变成平方级写入。"""
+        self._results_dirty = True
+        if self._results_timer is not None:
+            return
+        timer = threading.Timer(RESULTS_SAVE_INTERVAL, self._flush_results)
+        timer.daemon = True
+        self._results_timer = timer
+        timer.start()
+
+    def _flush_results(self) -> None:
+        with self._results_lock:
+            self._results_timer = None
+            if not self._results_dirty:
+                return
+            self._results_dirty = False
+            app_config.save_results(self._results)
+
+    def flush_results(self) -> dict:
+        """退出前调用，确保节流窗口内的结果不丢。"""
+        self._flush_results()
+        return {"ok": True}
 
     def _remember(self, md5: str, data: dict) -> None:
         """把解析结果写进内存缓存并落盘，重开程序仍可恢复。"""
@@ -190,7 +239,7 @@ class Api:
         with self._results_lock:
             bucket = self._results.setdefault(key, {})
             bucket[md5] = data
-            app_config.save_results(self._results)
+        self._schedule_results_save()
 
     def cached_results(self) -> dict:
         """返回当前 Sticker 目录下已缓存（解析过）的结果。"""
@@ -200,11 +249,28 @@ class Api:
 
     def clear_cached(self, md5: str) -> dict:
         key = self._results_key()
+        changed = False
         with self._results_lock:
             bucket = self._results.get(key)
             if bucket and md5 in bucket:
                 bucket.pop(md5, None)
-                app_config.save_results(self._results)
+                changed = True
+        if changed:
+            self._schedule_results_save()
+        return {"ok": True}
+
+    def clear_cached_many(self, md5_list: list[str]) -> dict:
+        """批量清除，避免上千次 JS 桥往返。"""
+        key = self._results_key()
+        changed = False
+        with self._results_lock:
+            bucket = self._results.get(key)
+            if bucket:
+                for md5 in md5_list or []:
+                    if bucket.pop(str(md5).strip().upper(), None) is not None:
+                        changed = True
+        if changed:
+            self._schedule_results_save()
         return {"ok": True}
 
     # ------------------------------------------------------------- preview
@@ -246,7 +312,9 @@ class Api:
         if self._last_scan is None:
             return None
         md5 = md5.strip().upper()
-        return next((item for item in self._last_scan.items if item.md5 == md5), None)
+        if self._item_index is None:
+            self._item_index = {item.md5: item for item in self._last_scan.items}
+        return self._item_index.get(md5)
 
     # ------------------------------------------------------------ analysis
     def analyze(self, md5_list: list[str]) -> dict:
@@ -267,6 +335,7 @@ class Api:
         self._cancel.clear()
         with self._events_lock:
             self._events = []
+            self._events_overflow = False
         self._analysis_running = True
         snapshot = dict(model)
         separator = str(self._settings.get("separator", "+"))
@@ -276,9 +345,14 @@ class Api:
         tasks = [(item.md5, item.path) for item in items]
         pending: list = list(tasks)
         self._batch_total = len(tasks)
+        self._batch_done = 0
+        self._batch_ok = 0
+        self._batch_fail = 0
 
         def worker(md5: str, path: Path) -> None:
             if self._cancel.is_set():
+                with self._events_lock:
+                    self._batch_done += 1
                 self._push("analyze_skip", token=token, md5=md5)
                 return
             self._push("analyze_start", token=token, md5=md5)
@@ -287,6 +361,9 @@ class Api:
                     snapshot, path, timeout=timeout, max_side=max_side, separator=separator
                 )
             except Exception as exc:
+                with self._events_lock:
+                    self._batch_done += 1
+                    self._batch_fail += 1
                 self._push("analyze_fail", token=token, md5=md5, error=str(exc))
                 return
             payload = {
@@ -299,6 +376,9 @@ class Api:
                 "frames": result.frame_count,
             }
             self._remember(md5, payload)
+            with self._events_lock:
+                self._batch_done += 1
+                self._batch_ok += 1
             self._push("analyze_ok", token=token, md5=md5, **payload)
 
         def manager() -> None:
@@ -315,10 +395,13 @@ class Api:
                         running = set(not_done)
                     if self._cancel.is_set():
                         for md5, _path in pending:
+                            with self._events_lock:
+                                self._batch_done += 1
                             self._push("analyze_skip", token=token, md5=md5)
                         pending.clear()
             finally:
                 self._analysis_running = False
+                self._flush_results()
                 self._push("batch_done", token=token, cancelled=self._cancel.is_set())
 
         threading.Thread(target=manager, daemon=True).start()
@@ -351,6 +434,11 @@ class Api:
         """
         data = {"event": event, **payload}
         with self._events_lock:
+            if len(self._events) >= EVENT_QUEUE_MAX:
+                # 窗口在托盘时前端不轮询，队列必须有界；
+                # 丢弃进度事件并标记需要重同步，前端恢复时改用全量快照。
+                self._events_overflow = True
+                return
             self._events.append(data)
 
     def poll_events(self) -> dict:
@@ -358,13 +446,25 @@ class Api:
         with self._events_lock:
             events = self._events
             self._events = []
-        return {
+            overflow = self._events_overflow
+            self._events_overflow = False
+        result = {
             "ok": True,
             "events": events,
             "running": self._analysis_running,
             "cancel": self._cancel.is_set(),
             "total": self._batch_total,
+            "done": self._batch_done,
+            "ok": self._batch_ok,
+            "fail": self._batch_fail,
+            "overflow": overflow,
         }
+        if overflow:
+            # 事件已被丢弃，改给一份当前结果快照，前端据此整体刷新
+            key = self._results_key()
+            with self._results_lock:
+                result["snapshot"] = dict(self._results.get(key, {}))
+        return result
 
     def _active_model(self) -> dict | None:
         for model in self._settings.get("models", []):

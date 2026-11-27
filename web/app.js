@@ -18,7 +18,8 @@ window.addEventListener("pywebviewready", () => {
 const state = {
   settings: null,
   items: [],            // {md5, packs, current_title, has_file}
-  thumbs: {},           // md5 -> dataURL
+  itemMap: new Map(),   // md5 -> item（几千张时避免每次线性查找）
+  thumbs: {},           // md5 -> dataURL（按页按需加载）
   results: {},          // md5 -> {title, text, summarize, expression, raw, animated, frames}
   errors: {},           // md5 -> message
   newTitles: {},        // md5 -> title
@@ -28,6 +29,8 @@ const state = {
   analysisRunning: false,
   batchTotal: 0,
   batchDone: 0,
+  page: 1,
+  pageSize: 200,
   editModelId: null,    // null=新增
 };
 
@@ -83,13 +86,29 @@ function statusInfo(md5) {
 }
 
 function md5HasFile(md5) {
-  const item = state.items.find((i) => i.md5 === md5);
+  const item = state.itemMap.get(md5);
   return item ? item.has_file : false;
 }
 
+/* 分页：几千张时不能一次铺满 DOM，每页最多 500 行 */
+function pageCount() {
+  return Math.max(1, Math.ceil(state.items.length / state.pageSize));
+}
+
+function pageSlice() {
+  const start = (state.page - 1) * state.pageSize;
+  return state.items.slice(start, start + state.pageSize);
+}
+
+function clampPage() {
+  state.page = Math.min(Math.max(1, state.page), pageCount());
+}
+
 function renderTable() {
+  clampPage();
   const rows = $("rows");
-  rows.innerHTML = state.items.map((item) => {
+  const visible = pageSlice();
+  rows.innerHTML = visible.map((item) => {
     const st = statusInfo(item.md5);
     const thumb = state.thumbs[item.md5]
       ? `<img src="${state.thumbs[item.md5]}" alt="">`
@@ -104,7 +123,54 @@ function renderTable() {
       <td class="${st.cls}">${st.text}</td>
     </tr>`;
   }).join("");
+  renderPager();
   updateProgress();
+  loadVisibleThumbs();
+}
+
+function renderPager() {
+  const total = pageCount();
+  $("p-info").textContent = state.items.length
+    ? `第 ${state.page} / ${total} 页 · 共 ${state.items.length} 个`
+    : "";
+  $("p-prev").disabled = state.page <= 1;
+  $("p-next").disabled = state.page >= total;
+  $("p-jump").max = String(total);
+  if (document.activeElement !== $("p-jump")) $("p-jump").value = String(state.page);
+  $("p-selinfo").textContent = state.selected.size ? `已选 ${state.selected.size} 个` : "";
+}
+
+/* 缩略图只取当前页缺的那些 */
+const thumbPending = new Set();
+async function loadVisibleThumbs() {
+  if (!api) return;
+  const missing = pageSlice()
+    .map((i) => i.md5)
+    .filter((m) => !(m in state.thumbs) && !thumbPending.has(m));
+  if (!missing.length) return;
+  missing.forEach((m) => thumbPending.add(m));
+  try {
+    const r = await api.thumbs_for(missing);
+    if (r && r.ok) {
+      Object.assign(state.thumbs, r.thumbs || {});
+      scheduleRender();
+    }
+  } catch (e) {
+    /* 忽略 */
+  } finally {
+    missing.forEach((m) => thumbPending.delete(m));
+  }
+}
+
+/* 合并重绘：解析时每张图会触发多次状态变化，按帧节流成一次 */
+let renderQueued = false;
+function scheduleRender() {
+  if (renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(() => {
+    renderQueued = false;
+    renderTable();
+  });
 }
 
 $("rows").addEventListener("click", (ev) => {
@@ -129,9 +195,21 @@ $("rows").addEventListener("click", (ev) => {
   showDetail(md5);
 });
 
+$("p-prev").addEventListener("click", () => { state.page--; renderTable(); });
+$("p-next").addEventListener("click", () => { state.page++; renderTable(); });
+$("p-size").addEventListener("change", () => {
+  state.pageSize = parseInt($("p-size").value, 10) || 200;
+  state.page = 1;
+  renderTable();
+});
+$("p-jump").addEventListener("change", () => {
+  state.page = parseInt($("p-jump").value, 10) || 1;
+  renderTable();
+});
+
 /* ---------------- detail ---------------- */
 async function showDetail(md5) {
-  const item = state.items.find((i) => i.md5 === md5);
+  const item = state.itemMap.get(md5);
   if (!item) return;
   $("d-status").textContent = statusInfo(md5).text;
   $("d-title").value = state.newTitles[md5] || (state.results[md5] ? state.results[md5].title : "");
@@ -220,7 +298,9 @@ async function doScan() {
       return;
     }
     state.items = r.items;
-    state.thumbs = r.thumbs || {};
+    state.itemMap = new Map(r.items.map((i) => [i.md5, i]));
+    state.thumbs = {};
+    state.page = 1;
     state.selected.clear();
     state.current = null;
     state.results = {}; state.errors = {}; state.newTitles = {}; state.status = {};
@@ -298,13 +378,16 @@ function updateProgress() {
   $("p-text").textContent = state.batchTotal ? `${state.batchDone} / ${state.batchTotal}` : "";
 }
 
-function finishBatch(cancelled) {
+function finishBatch(cancelled, counts = null) {
   state.analysisRunning = false;
   state.batchTotal = 0;
   $("stop").disabled = true;
   setButtonsDisabled(false);
-  const ok = Object.values(state.status).filter((s) => s === "done").length;
-  const fail = Object.values(state.status).filter((s) => s === "fail").length;
+  // 正常路径按本地状态统计；事件被丢弃时改用后端计数
+  const ok = counts && typeof counts.ok === "number"
+    ? counts.ok : Object.values(state.status).filter((s) => s === "done").length;
+  const fail = counts && typeof counts.fail === "number"
+    ? counts.fail : Object.values(state.status).filter((s) => s === "fail").length;
   const skip = Object.values(state.status).filter((s) => s === "skip").length;
   $("p-summary").textContent =
     (cancelled ? "已停止：" : "解析完成：") +
@@ -321,7 +404,7 @@ function handleEvent(data) {
   const md5 = data.md5;
   switch (data.event) {
     case "analyze_start":
-      if (md5) { state.status[md5] = "running"; renderTable(); if (state.current === md5) showDetail(md5); }
+      if (md5) { state.status[md5] = "running"; scheduleRender(); if (state.current === md5) showDetail(md5); }
       break;
     case "analyze_ok":
       if (md5) {
@@ -333,7 +416,7 @@ function handleEvent(data) {
         state.newTitles[md5] = data.title;
         state.status[md5] = "done";
         state.batchDone++;
-        renderTable();
+        scheduleRender();
         if (state.current === md5) showDetail(md5);
       }
       break;
@@ -342,12 +425,12 @@ function handleEvent(data) {
         state.errors[md5] = data.error || "未知错误";
         state.status[md5] = "fail";
         state.batchDone++;
-        renderTable();
+        scheduleRender();
         if (state.current === md5) showDetail(md5);
       }
       break;
     case "analyze_skip":
-      if (md5) { state.status[md5] = "skip"; state.batchDone++; renderTable(); }
+      if (md5) { state.status[md5] = "skip"; state.batchDone++; scheduleRender(); }
       break;
     case "batch_done":
       finishBatch(!!data.cancelled);
@@ -357,6 +440,17 @@ function handleEvent(data) {
 
 window.__pushEvent = handleEvent;
 
+/* 事件溢出后整体刷新：用后端结果快照替换本地状态 */
+function applySnapshot(snapshot) {
+  for (const [md5, data] of Object.entries(snapshot || {})) {
+    state.results[md5] = data;
+    state.newTitles[md5] = data.title || "";
+    state.status[md5] = "done";
+  }
+  scheduleRender();
+  if (state.current) showDetail(state.current);
+}
+
 /* 轮询解析进度：只要窗口可见就每 400ms 拉一次，隐藏时停止（恢复后补拉）。 */
 let pollTimer = null;
 
@@ -365,18 +459,28 @@ async function pollEvents() {
   try {
     const r = await api.poll_events();
     if (r && r.ok) {
+      // 事件队列溢出（窗口在托盘期间不轮询）：丢弃的进度用全量快照补回来
+      const overflowed = !!(r.overflow && r.snapshot);
+      if (overflowed) applySnapshot(r.snapshot);
       for (const ev of r.events) handleEvent(ev);
       // 托盘发起解析时前端不知道，用轮询结果补齐运行状态
       if (!state.analysisRunning && r.running) {
         state.analysisRunning = true;
         state.batchTotal = r.total || state.batchTotal;
-        state.batchDone = 0;
+        state.batchDone = r.done || 0;
         setButtonsDisabled(true);
         $("stop").disabled = false;
         renderTable();
+      } else if (state.analysisRunning && r.running) {
+        // 事件可能被丢弃，用后端计数校准进度
+        if (typeof r.done === "number" && r.done > state.batchDone) {
+          state.batchDone = r.done;
+          updateProgress();
+        }
       }
       if (state.analysisRunning && !r.running && !r.events.some((e) => e.event === "batch_done")) {
-        finishBatch(!!r.cancel);
+        if (typeof r.done === "number") state.batchDone = r.done;
+        finishBatch(!!r.cancel, overflowed ? { ok: r.ok, fail: r.fail } : null);
       }
     }
   } catch (e) {
@@ -415,17 +519,19 @@ $("apply").addEventListener("click", async () => {
   if (r.errors && r.errors.length) toast(msg + `；${r.errors[0]}`, true);
   else toast(msg);
   // 已写入的从暂存里移除
-  for (const md5 of Object.keys(titles)) {
+  const applied = Object.keys(titles);
+  for (const md5 of applied) {
     delete state.newTitles[md5];
     delete state.results[md5];
     delete state.status[md5];
-    await api.clear_cached(md5);
   }
+  await api.clear_cached_many(applied);
   // 重新扫描以刷新当前备注
   const sr = await api.rescan_current();
   if (sr.ok) {
     state.items = sr.items;
-    state.thumbs = sr.thumbs || {};
+    state.itemMap = new Map(sr.items.map((i) => [i.md5, i]));
+    state.thumbs = {};
     renderTable();
     if (state.current) showDetail(state.current);
   }
@@ -643,7 +749,7 @@ $("m-export").addEventListener("click", async () => {
 (async function init() {
   try {
     await readyPromise;
-    $("ver").textContent = "v2.2.0";
+    $("ver").textContent = "v2.3.0";
     const r = await api.get_settings();
     if (r.ok) {
       state.settings = r.settings;

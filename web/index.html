@@ -108,6 +108,17 @@ select {
 
 /* ---------- table ---------- */
 .table-wrap { flex: 1; overflow-y: auto; background: var(--field); border-radius: 8px; }
+.pager {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 2px 0; font-size: 12px; color: var(--muted);
+}
+.pager .spacer { flex: 1; }
+.pager .btn { padding: 5px 12px; font-size: 12px; }
+.pager input {
+  width: 62px; background: var(--field); color: var(--text);
+  border: 1px solid var(--border); border-radius: 6px;
+  padding: 4px 6px; font-size: 12px; outline: none; text-align: center;
+}
 table { width: 100%; border-collapse: collapse; }
 thead th {
   position: sticky; top: 0; background: var(--panel);
@@ -265,6 +276,21 @@ td.muted { color: var(--muted); }
           </thead>
           <tbody id="rows"></tbody>
         </table>
+      </div>
+      <div class="pager">
+        <label>每页</label>
+        <select id="p-size" style="min-width:76px;padding:4px 6px;font-size:12px">
+          <option value="100">100</option>
+          <option value="200" selected>200</option>
+          <option value="500">500</option>
+        </select>
+        <button class="btn ghost" id="p-prev">上一页</button>
+        <button class="btn ghost" id="p-next">下一页</button>
+        <label>跳到</label>
+        <input id="p-jump" type="number" min="1" value="1">
+        <span id="p-info"></span>
+        <div class="spacer"></div>
+        <span id="p-selinfo"></span>
       </div>
     </div>
 
