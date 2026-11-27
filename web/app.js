@@ -203,8 +203,24 @@ function renderTable() {
   }).join("");
   renderSortIndicators();
   renderPager();
+  updateStats();
   updateProgress();
   loadVisibleThumbs();
+}
+
+/* 顶部统计：总数 / 已备注（已写入 Config）/ 已完成（总数 - 待解析） */
+function updateStats() {
+  const total = state.items.length;
+  let noted = 0;
+  let pending = 0;
+  for (const item of state.items) {
+    if (item.current_title) noted++;
+    if (item.has_file && !state.results[item.md5] && !state.status[item.md5]) pending++;
+  }
+  const fmt = (n) => (total ? n.toLocaleString() : "—");
+  $("st-total").textContent = fmt(total);
+  $("st-noted").textContent = fmt(noted);
+  $("st-done").textContent = fmt(total - pending);
 }
 
 function renderSortIndicators() {
@@ -1047,7 +1063,7 @@ $("model").addEventListener("change", async () => {
   if (r.ok) { state.settings = r.settings; renderModels(r.settings); fillEditorFromList(r.settings); }
 });
 
-$("s-save").addEventListener("click", async () => {
+async function saveGeneralSettings(okMsg) {
   const r = await api.save_preferences(
     $("s-sep").value || "+",
     parseInt($("s-conc").value, 10) || 3,
@@ -1058,9 +1074,12 @@ $("s-save").addEventListener("click", async () => {
     $("s-closetray").checked,
     $("s-prompt").value,
   );
-  if (r.ok) { state.settings = r.settings; syncPromptHint(); toast("设置已保存"); }
+  if (r.ok) { state.settings = r.settings; syncPromptHint(); toast(okMsg); }
   else toast(r.error || "保存失败", true);
-});
+}
+
+$("s-save").addEventListener("click", () => saveGeneralSettings("设置已保存"));
+$("s-save-prompt").addEventListener("click", () => saveGeneralSettings("提示词已保存"));
 
 /* 提示词：留空 = 用默认；填回与默认一致也按默认存 */
 function syncPromptHint() {
@@ -1195,7 +1214,7 @@ $("m-test").addEventListener("click", async () => {
 });
 
 /* ---------------- init ---------------- */
-const APP_VERSION = "v2.5.4";
+const APP_VERSION = "v2.5.5";
 
 (async function init() {
   try {

@@ -56,7 +56,17 @@ button { font-family: inherit; }
 }
 .header h1 { font-size: 22px; font-weight: 600; }
 .header .sub { color: var(--muted); font-size: 13px; }
-.header .ver { margin-left: auto; color: var(--muted); font-size: 12px; }
+.header .ver { margin-left: 14px; color: var(--muted); font-size: 12px; }
+.header .stats { display: flex; gap: 8px; margin-left: auto; align-items: stretch; }
+.stat {
+  display: flex; align-items: baseline; gap: 7px;
+  background: var(--panel); border: 1px solid var(--border);
+  border-radius: 8px; padding: 5px 12px;
+}
+.stat i { font-style: normal; color: var(--muted); font-size: 12px; }
+.stat b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.stat.noted b { color: var(--accent); }
+.stat.done b { color: #6cb6ff; }
 
 .pathbar {
   display: flex; gap: 8px; align-items: center;
@@ -294,6 +304,9 @@ td.muted { color: var(--muted); }
   min-height: 150px;
 }
 #s-prompt:focus { border-color: var(--accent); }
+.prompt-actions { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.prompt-actions .spacer { flex: 1; }
+.prompt-save { padding: 9px 26px; font-weight: 600; font-size: 13.5px; }
 .row .link { color: #6cb6ff; font-size: 13px; cursor: pointer; text-decoration: none; }
 .row .link:hover { text-decoration: underline; }
 .form-row { display: flex; flex-direction: column; gap: 4px; }
@@ -376,6 +389,11 @@ td.muted { color: var(--muted); }
   <div class="header">
     <h1>FUNBOX 表情备注助手</h1>
     <span class="sub">解析 Storage 表情包，把识别文字与表达信息写入 Config 备注</span>
+    <div class="stats">
+      <span class="stat"><i>总数</i><b id="st-total">—</b></span>
+      <span class="stat noted"><i>已备注</i><b id="st-noted">—</b></span>
+      <span class="stat done"><i>已完成</i><b id="st-done">—</b></span>
+    </div>
     <span class="ver" id="ver"></span>
   </div>
 
@@ -544,9 +562,11 @@ td.muted { color: var(--muted); }
           必须让模型输出 {"text","summarize","expression"} 三个字段的 JSON，否则无法生成备注。
         </p>
         <textarea id="s-prompt" spellcheck="false" rows="12"></textarea>
-        <div class="model-btns" style="margin-top:8px">
+        <div class="prompt-actions">
           <button class="btn ghost" id="s-prompt-reset">恢复默认提示词</button>
-          <span class="hint" id="s-prompt-hint" style="align-self:center"></span>
+          <span class="hint" id="s-prompt-hint"></span>
+          <div class="spacer"></div>
+          <button class="btn accent prompt-save" id="s-save-prompt">保存提示词</button>
         </div>
       </div>
 
