@@ -107,7 +107,28 @@ select {
 }
 
 /* ---------- table ---------- */
+.list-pane { position: relative; }
 .table-wrap { flex: 1; overflow-y: auto; background: var(--field); border-radius: 8px; }
+.packs-menu {
+  display: none; position: absolute; right: 0; top: 34px; z-index: 20;
+  width: 300px; max-height: 60vh; background: var(--panel2);
+  border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 10px 28px rgba(0,0,0,.5);
+  flex-direction: column; overflow: hidden;
+}
+.packs-menu.show { display: flex; }
+.packs-head {
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 12px; border-bottom: 1px solid var(--border);
+}
+.packs-head .hint { margin-left: auto; font-size: 12px; }
+.packs-list { overflow-y: auto; padding: 4px 0; }
+.packs-list label {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 12px; font-size: 13px; cursor: pointer;
+}
+.packs-list label:hover { background: #3f4449; }
+.packs-list label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pager {
   display: flex; align-items: center; gap: 8px;
   padding: 6px 2px 0; font-size: 12px; color: var(--muted);
@@ -120,11 +141,25 @@ select {
   padding: 4px 6px; font-size: 12px; outline: none; text-align: center;
 }
 table { width: 100%; border-collapse: collapse; }
+/* 列宽由 colgroup 决定；表格宽度由 JS 设为各列之和，列宽才能被精确拖动 */
+#list-table { table-layout: fixed; }
+#list-table td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 thead th {
   position: sticky; top: 0; background: var(--panel);
   color: var(--muted); font-size: 12px; font-weight: 600;
   text-align: left; padding: 9px 8px; z-index: 2;
+  user-select: none;
 }
+#list-table thead th { position: sticky; overflow: hidden; }
+thead th.sortable, thead th.menu-th { cursor: pointer; }
+thead th.sortable:hover, thead th.menu-th:hover { color: var(--text); }
+thead th .ind { margin-left: 3px; color: var(--accent); font-size: 10px; }
+thead th.menu-th .caret { margin-left: 3px; font-size: 10px; opacity: .7; }
+thead th .rz {
+  position: absolute; right: 0; top: 0; bottom: 0; width: 7px;
+  cursor: col-resize; z-index: 3;
+}
+thead th .rz:hover { background: var(--accent-dk); }
 tbody td { padding: 4px 8px; font-size: 13px; border-top: 1px solid #26292b; }
 tbody tr { cursor: pointer; }
 tbody tr:hover { background: #26292c; }
@@ -222,6 +257,14 @@ td.muted { color: var(--muted); }
 }
 .row input:focus, .row select:focus { border-color: var(--accent); }
 .row input.chk { width: 15px; height: 15px; flex: 0 0 auto; accent-color: var(--accent-dk); }
+#s-prompt {
+  width: 100%; background: var(--field); color: var(--text);
+  border: 1px solid var(--border); border-radius: 6px;
+  padding: 10px 12px; font-size: 12.5px; line-height: 1.75; outline: none;
+  resize: vertical; font-family: Consolas, "Microsoft YaHei UI", monospace;
+  min-height: 150px;
+}
+#s-prompt:focus { border-color: var(--accent); }
 .row .link { color: #6cb6ff; font-size: 13px; cursor: pointer; text-decoration: none; }
 .row .link:hover { text-decoration: underline; }
 .form-row { display: flex; flex-direction: column; gap: 4px; }
@@ -327,15 +370,27 @@ td.muted { color: var(--muted); }
   <div class="main">
     <div class="list-pane">
       <div class="table-wrap">
-        <table>
+        <table id="list-table">
+          <colgroup>
+            <col data-col="thumb" style="width:52px">
+            <col data-col="file" style="width:130px">
+            <col data-col="mtime" style="width:132px">
+            <col data-col="packs" style="width:210px">
+            <col data-col="title" style="width:180px">
+            <col data-col="newtitle" style="width:180px">
+            <col data-col="status" style="width:76px">
+            <col class="filler">
+          </colgroup>
           <thead>
             <tr>
-              <th style="width:52px">预览</th>
-              <th>文件</th>
-              <th>所属包</th>
-              <th>当前备注</th>
-              <th>新备注</th>
-              <th>状态</th>
+              <th>预览<span class="rz"></span></th>
+              <th class="sortable" data-sort="file">文件<span class="ind"></span><span class="rz"></span></th>
+              <th class="sortable" data-sort="mtime">修改时间<span class="ind"></span><span class="rz"></span></th>
+              <th class="menu-th" data-menu="packs">所属包<span class="caret">▾</span><span class="rz"></span></th>
+              <th class="sortable" data-sort="title">当前备注<span class="ind"></span><span class="rz"></span></th>
+              <th class="sortable" data-sort="newtitle">新备注<span class="ind"></span><span class="rz"></span></th>
+              <th class="sortable" data-sort="status">状态<span class="ind"></span><span class="rz"></span></th>
+              <th class="filler"></th>
             </tr>
           </thead>
           <tbody id="rows"></tbody>
@@ -355,6 +410,13 @@ td.muted { color: var(--muted); }
         <span id="p-info"></span>
         <div class="spacer"></div>
         <span id="p-selinfo"></span>
+      </div>
+      <div class="packs-menu" id="packs-menu">
+        <div class="packs-head">
+          <label class="check-row"><input type="checkbox" id="packs-all" checked> 全选</label>
+          <span class="hint" id="packs-count"></span>
+        </div>
+        <div class="packs-list" id="packs-list"></div>
       </div>
     </div>
 
@@ -431,6 +493,19 @@ td.muted { color: var(--muted); }
         <div class="row">
           <span class="lbl">解析和写入时跳过已有备注<span class="sub">已有 custom_title 的不再调用模型；单张「重新解析」不受限制</span></span>
           <input type="checkbox" id="s-skip" class="chk">
+        </div>
+      </div>
+
+      <div class="group">
+        <h3>提示词</h3>
+        <p class="hint" style="margin-bottom:8px">
+          发送给模型的规则正文。动图会在前面自动加一句关键帧说明，无需自己写。
+          必须让模型输出 {"text","summarize","expression"} 三个字段的 JSON，否则无法生成备注。
+        </p>
+        <textarea id="s-prompt" spellcheck="false" rows="12"></textarea>
+        <div class="model-btns" style="margin-top:8px">
+          <button class="btn ghost" id="s-prompt-reset">恢复默认提示词</button>
+          <span class="hint" id="s-prompt-hint" style="align-self:center"></span>
         </div>
       </div>
 

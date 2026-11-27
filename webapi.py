@@ -17,7 +17,7 @@ import funbox_core
 import vision
 
 APP_TITLE = "FUNBOX 表情备注助手"
-APP_VERSION = "2.5.1"
+APP_VERSION = "2.5.2"
 REPO_URL = "https://github.com/mingyu0401/F2forFUNBOX"
 MAIBOT_URL = "https://github.com/Mai-with-u/MaiBot"
 LICENSE_URL = "https://www.gnu.org/licenses/gpl-3.0.html"
@@ -64,11 +64,19 @@ class Api:
 
     @staticmethod
     def _item_dict(item: funbox_core.StickerItem) -> dict:
+        mtime = 0
+        if item.path is not None:
+            try:
+                mtime = int(item.path.stat().st_mtime)
+            except OSError:
+                pass
         return {
             "md5": item.md5,
             "packs": "、".join(item.pack_names),
+            "packs_list": list(item.pack_names),
             "current_title": item.current_title,
             "has_file": item.path is not None,
+            "mtime": mtime,
         }
 
     def _thumb_b64(self, path: Path | None) -> str | None:
@@ -138,6 +146,8 @@ class Api:
             "skip_existing": bool(s.get("skip_existing", False)),
             "minimize_to_tray": bool(s.get("minimize_to_tray", False)),
             "close_to_tray": bool(s.get("close_to_tray", False)),
+            "prompt": str(s.get("prompt", "") or ""),
+            "default_prompt": vision.PROMPT_RULES,
             "models": [
                 {
                     "id": m.get("id", ""),
@@ -367,6 +377,7 @@ class Api:
         timeout = int(self._settings.get("timeout", 120))
         max_side = int(self._settings.get("image_max_side", 1568))
         concurrency = max(1, int(self._settings.get("concurrency", 3)))
+        custom_prompt = str(self._settings.get("prompt", "") or "").strip()
         tasks = [(item.md5, item.path) for item in items]
         pending: list = list(tasks)
         self._batch_total = len(tasks)
@@ -384,7 +395,8 @@ class Api:
             self._push("analyze_start", token=token, md5=md5)
             try:
                 result = vision.analyze_sticker(
-                    snapshot, path, timeout=timeout, max_side=max_side, separator=separator
+                    snapshot, path, timeout=timeout, max_side=max_side,
+                    separator=separator, prompt=custom_prompt,
                 )
             except Exception as exc:
                 with self._events_lock:
@@ -550,6 +562,7 @@ class Api:
         skip_existing: bool,
         minimize_to_tray: bool,
         close_to_tray: bool,
+        prompt: str = "",
     ) -> dict:
         with self._lock:
             self._settings["separator"] = separator or "+"
@@ -559,6 +572,9 @@ class Api:
             self._settings["skip_existing"] = bool(skip_existing)
             self._settings["minimize_to_tray"] = bool(minimize_to_tray)
             self._settings["close_to_tray"] = bool(close_to_tray)
+            # 与默认一致就存空，日后默认提示词改版时能自动跟上
+            text = (prompt or "").strip()
+            self._settings["prompt"] = "" if text == vision.PROMPT_RULES.strip() else text
             self._save()
         return {"ok": True, "settings": self._settings_snapshot()}
 

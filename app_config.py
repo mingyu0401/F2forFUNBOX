@@ -59,6 +59,7 @@ def default_settings() -> dict:
         "skip_existing": False,
         "minimize_to_tray": False,
         "close_to_tray": False,
+        "prompt": "",
         "models": [],
         "last_import_dir": "",
     }
@@ -102,7 +103,7 @@ def load_settings() -> dict:
         return settings
     if not isinstance(data, dict):
         return settings
-    for key in ("sticker_root", "model_id", "separator", "last_import_dir"):
+    for key in ("sticker_root", "model_id", "separator", "last_import_dir", "prompt"):
         if isinstance(data.get(key), str):
             settings[key] = data[key]
     settings["concurrency"] = _clamp_int(data.get("concurrency"), 3, 1, 10)

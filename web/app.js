@@ -17,8 +17,10 @@ window.addEventListener("pywebviewready", () => {
 
 const state = {
   settings: null,
-  items: [],            // {md5, packs, current_title, has_file}
+  items: [],            // {md5, packs, packs_list, current_title, has_file, mtime}
   itemMap: new Map(),   // md5 -> item（几千张时避免每次线性查找）
+  view: [],             // 过滤 + 排序后的可见列表（分页基于它）
+  viewDirty: true,      // 排序键或数据变了才重建视图
   thumbs: {},           // md5 -> dataURL（按页按需加载）
   results: {},          // md5 -> {title, text, summarize, expression, raw, animated, frames}
   errors: {},           // md5 -> message
@@ -31,6 +33,9 @@ const state = {
   batchDone: 0,
   page: 1,
   pageSize: 200,
+  sortKey: "mtime",     // 默认按修改时间
+  sortDir: -1,          // -1 从新到旧
+  packFilter: null,     // null = 全部；否则是选中的包名 Set
   editModelId: null,    // null=新增
 };
 
@@ -90,21 +95,82 @@ function md5HasFile(md5) {
   return item ? item.has_file : false;
 }
 
+/* 排序 / 过滤：视图列表由 state.items 派生，分页基于视图。
+   视图只在排序、筛选或数据变化时重建，避免每次重绘都排 9000 行。 */
+function itemSortValue(item, key) {
+  switch (key) {
+    case "mtime": return item.mtime || 0;
+    case "file": return item.md5;
+    case "title": return item.current_title ? 1 : 0;
+    case "newtitle": {
+      const t = state.newTitles[item.md5] || (state.results[item.md5] ? state.results[item.md5].title : "");
+      return t ? 1 : 0;
+    }
+    case "status": {
+      // 已解析（完成）→ 失败/跳过/解析中 → 待解析 → 缺图片
+      const s = state.status[item.md5];
+      if (s === "done" || state.results[item.md5]) return 0;
+      if (s === "fail" || s === "skip" || s === "running") return 1;
+      return item.has_file ? 2 : 3;
+    }
+    default: return 0;
+  }
+}
+
+function markViewDirty() {
+  state.viewDirty = true;
+}
+
+function rebuildView() {
+  let list = state.items;
+  if (state.packFilter) {
+    list = list.filter((i) => (i.packs_list || []).some((p) => state.packFilter.has(p)));
+  } else {
+    list = list.slice();
+  }
+  const key = state.sortKey;
+  const dir = state.sortDir;
+  const isText = key === "file";
+  // 先算一次排序值，避免比较函数里反复查表
+  const decorated = list.map((item) => ({ item, v: itemSortValue(item, key) }));
+  decorated.sort((a, b) => {
+    let cmp;
+    if (isText) cmp = a.v < b.v ? -1 : a.v > b.v ? 1 : 0;
+    else cmp = a.v - b.v;
+    if (cmp === 0) cmp = a.item.md5 < b.item.md5 ? -1 : a.item.md5 > b.item.md5 ? 1 : 0;
+    return cmp * dir;
+  });
+  state.view = decorated.map((d) => d.item);
+  state.viewDirty = false;
+}
+
 /* 分页：几千张时不能一次铺满 DOM，每页最多 500 行 */
 function pageCount() {
-  return Math.max(1, Math.ceil(state.items.length / state.pageSize));
+  return Math.max(1, Math.ceil(state.view.length / state.pageSize));
 }
 
 function pageSlice() {
   const start = (state.page - 1) * state.pageSize;
-  return state.items.slice(start, start + state.pageSize);
+  return state.view.slice(start, start + state.pageSize);
 }
 
 function clampPage() {
   state.page = Math.min(Math.max(1, state.page), pageCount());
 }
 
+function fmtTime(ts) {
+  if (!ts) return "—";
+  const d = new Date(ts * 1000);
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function ensureView() {
+  if (state.viewDirty) rebuildView();
+}
+
 function renderTable() {
+  ensureView();
   clampPage();
   const rows = $("rows");
   const visible = pageSlice();
@@ -117,22 +183,34 @@ function renderTable() {
     return `<tr data-md5="${item.md5}" class="${sel}">
       <td class="thumb">${thumb}</td>
       <td class="muted">${esc(item.md5.slice(0, 10))}…</td>
+      <td class="muted">${fmtTime(item.mtime)}</td>
       <td>${esc(item.packs)}</td>
       <td class="muted">${item.current_title ? esc(item.current_title) : "—"}</td>
       <td>${esc(state.newTitles[item.md5] || (state.results[item.md5] ? state.results[item.md5].title : ""))}</td>
       <td class="${st.cls}">${st.text}</td>
+      <td class="filler"></td>
     </tr>`;
   }).join("");
+  renderSortIndicators();
   renderPager();
   updateProgress();
   loadVisibleThumbs();
 }
 
+function renderSortIndicators() {
+  document.querySelectorAll("#list-table thead th.sortable").forEach((th) => {
+    const ind = th.querySelector(".ind");
+    if (!ind) return;
+    ind.textContent = th.dataset.sort === state.sortKey ? (state.sortDir < 0 ? "▼" : "▲") : "";
+  });
+}
+
 function renderPager() {
   const total = pageCount();
-  $("p-info").textContent = state.items.length
-    ? `第 ${state.page} / ${total} 页 · 共 ${state.items.length} 个`
-    : "";
+  $("p-info").textContent = state.view.length
+    ? `第 ${state.page} / ${total} 页 · 共 ${state.view.length} 个` +
+      (state.packFilter ? `（已筛选，全部 ${state.items.length} 个）` : "")
+    : (state.items.length ? "当前筛选没有匹配的表情包" : "");
   $("p-prev").disabled = state.page <= 1;
   $("p-next").disabled = state.page >= total;
   $("p-jump").max = String(total);
@@ -165,6 +243,8 @@ async function loadVisibleThumbs() {
 /* 合并重绘：解析时每张图会触发多次状态变化，按帧节流成一次 */
 let renderQueued = false;
 function scheduleRender() {
+  // 按状态/新备注排序时，结果变化会改变顺序，需要重建视图
+  if (state.sortKey === "status" || state.sortKey === "newtitle") markViewDirty();
   if (renderQueued) return;
   renderQueued = true;
   requestAnimationFrame(() => {
@@ -181,7 +261,7 @@ $("rows").addEventListener("click", (ev) => {
     if (state.selected.has(md5)) state.selected.delete(md5);
     else state.selected.add(md5);
   } else if (ev.shiftKey && state.current) {
-    const ids = state.items.map((i) => i.md5);
+    const ids = state.view.map((i) => i.md5);
     const a = ids.indexOf(state.current), b = ids.indexOf(md5);
     if (a >= 0 && b >= 0) {
       ids.slice(Math.min(a, b), Math.max(a, b) + 1).forEach((m) => state.selected.add(m));
@@ -205,6 +285,165 @@ $("p-size").addEventListener("change", () => {
 $("p-jump").addEventListener("change", () => {
   state.page = parseInt($("p-jump").value, 10) || 1;
   renderTable();
+});
+
+/* ---------------- 表头排序 / 拖动列宽 / 所属包筛选 ---------------- */
+const COL_MIN = 52;
+
+/* 拖动列宽：按 colgroup 的 col 宽度算，持久化到 localStorage */
+(function initColumnResize() {
+  const table = $("list-table");
+  const cols = [...table.querySelectorAll("colgroup col")];
+  const saved = (() => {
+    try { return JSON.parse(localStorage.getItem("f2.colwidths") || "{}"); } catch (e) { return {}; }
+  })();
+  cols.forEach((col) => {
+    const w = parseInt(saved[col.dataset.col], 10);
+    if (w > 0) col.style.width = w + "px";
+  });
+
+  table.querySelectorAll("thead th .rz").forEach((handle, idx) => {
+    handle.addEventListener("mousedown", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const col = cols[idx];
+      if (!col) return;
+      const startX = ev.clientX;
+      const startW = col.getBoundingClientRect().width;
+      handle.classList.add("dragging");
+      document.body.style.cursor = "col-resize";
+      const move = (e) => {
+        const w = Math.max(COL_MIN, Math.round(startW + e.clientX - startX));
+        col.style.width = w + "px";
+      };
+      const up = () => {
+        handle.classList.remove("dragging");
+        document.body.style.cursor = "";
+        document.removeEventListener("mousemove", move);
+        document.removeEventListener("mouseup", up);
+        const widths = {};
+        cols.forEach((c) => {
+          if (c.dataset.col) widths[c.dataset.col] = Math.round(c.getBoundingClientRect().width);
+        });
+        try { localStorage.setItem("f2.colwidths", JSON.stringify(widths)); } catch (e) {}
+      };
+      document.addEventListener("mousemove", move);
+      document.addEventListener("mouseup", up);
+    });
+  });
+})();
+
+/* 表头点击排序：同一列再点切换方向，换列时用各列的自然默认方向
+   有内容的（有备注 / 已解析）默认排在前面，和「状态」一致 */
+const SORT_DEFAULT_DIR = { mtime: -1, file: 1, title: -1, newtitle: -1, status: 1 };
+$("list-table").querySelectorAll("thead th.sortable").forEach((th) => {
+  th.addEventListener("click", (ev) => {
+    if (ev.target.classList.contains("rz")) return;
+    const key = th.dataset.sort;
+    if (state.sortKey === key) state.sortDir = -state.sortDir;
+    else { state.sortKey = key; state.sortDir = SORT_DEFAULT_DIR[key] || 1; }
+    state.page = 1;
+    rebuildView();
+    renderTable();
+  });
+});
+
+/* 所属包：扫描后默认全选；点表头展开包列表多选 */
+function packNames() {
+  const seen = [];
+  for (const item of state.items) {
+    for (const p of item.packs_list || []) if (!seen.includes(p)) seen.push(p);
+  }
+  return seen.sort((a, b) => a.localeCompare(b, "zh-CN"));
+}
+
+function renderPacksMenu() {
+  const names = packNames();
+  const list = $("packs-list");
+  if (!names.length) {
+    list.innerHTML = `<div class="hint" style="padding:8px 12px">还没有扫描到所属包</div>`;
+    $("packs-count").textContent = "";
+    $("packs-all").checked = false;
+    $("packs-all").disabled = true;
+    return;
+  }
+  $("packs-all").disabled = false;
+  list.innerHTML = names.map((name) => {
+    const on = !state.packFilter || state.packFilter.has(name);
+    return `<label><input type="checkbox" data-pack="${esc(name)}"${on ? " checked" : ""}>` +
+           `<span title="${esc(name)}">${esc(name)}</span></label>`;
+  }).join("");
+  updatePacksCount();
+}
+
+function updatePacksCount() {
+  const names = packNames();
+  const on = state.packFilter ? names.filter((n) => state.packFilter.has(n)).length : names.length;
+  $("packs-count").textContent = `已选 ${on} / ${names.length}`;
+  $("packs-all").checked = on === names.length && names.length > 0;
+  $("packs-all").indeterminate = on > 0 && on < names.length;
+}
+
+function applyPackFilter() {
+  // 全选等于不过滤
+  const names = packNames();
+  if (state.packFilter && names.every((n) => state.packFilter.has(n))) state.packFilter = null;
+  state.page = 1;
+  rebuildView();
+  renderTable();
+}
+
+$("list-table").querySelector('thead th[data-menu="packs"]').addEventListener("click", (ev) => {
+  if (ev.target.classList.contains("rz")) return;
+  const menu = $("packs-menu");
+  const show = !menu.classList.contains("show");
+  if (show) {
+    renderPacksMenu();
+    positionPacksMenu();
+  }
+  menu.classList.toggle("show", show);
+});
+
+/* 下拉贴着「所属包」表头展开，超出右边界时往回收 */
+function positionPacksMenu() {
+  const menu = $("packs-menu");
+  const th = $("list-table").querySelector('thead th[data-menu="packs"]');
+  const pane = menu.parentElement;
+  if (!th || !pane) return;
+  const t = th.getBoundingClientRect();
+  const p = pane.getBoundingClientRect();
+  const width = menu.offsetWidth || 300;
+  let left = t.left - p.left;
+  left = Math.max(4, Math.min(left, p.width - width - 4));
+  menu.style.left = left + "px";
+  menu.style.right = "auto";
+  menu.style.top = (t.bottom - p.top) + "px";
+}
+
+$("packs-list").addEventListener("change", (ev) => {
+  const box = ev.target.closest("input[data-pack]");
+  if (!box) return;
+  const name = box.dataset.pack;
+  if (!state.packFilter) state.packFilter = new Set(packNames());
+  if (box.checked) state.packFilter.add(name);
+  else state.packFilter.delete(name);
+  updatePacksCount();
+  applyPackFilter();
+});
+
+$("packs-all").addEventListener("change", () => {
+  state.packFilter = $("packs-all").checked ? null : new Set();
+  renderPacksMenu();
+  applyPackFilter();
+});
+
+/* 点击别处收起包列表 */
+document.addEventListener("mousedown", (ev) => {
+  const menu = $("packs-menu");
+  if (!menu.classList.contains("show")) return;
+  if (menu.contains(ev.target)) return;
+  if (ev.target.closest('th[data-menu="packs"]')) return;
+  menu.classList.remove("show");
 });
 
 /* ---------------- detail ---------------- */
@@ -246,6 +485,7 @@ $("d-title").addEventListener("input", () => {
   const v = $("d-title").value.trim();
   if (v) state.newTitles[state.current] = v;
   else delete state.newTitles[state.current];
+  if (state.sortKey === "newtitle") markViewDirty();
   renderTable();
 });
 
@@ -308,6 +548,8 @@ async function doScan() {
     state.page = 1;
     state.selected.clear();
     state.current = null;
+    state.packFilter = null;   // 重新扫描后默认全选
+    markViewDirty();
     state.results = {}; state.errors = {}; state.newTitles = {}; state.status = {};
     // 恢复上次解析过的结果（暂存，重启后仍在）
     const cached = r.cached || {};
@@ -342,19 +584,23 @@ $("analyze-sel").addEventListener("click", async () => {
 $("analyze-all").addEventListener("click", async () => {
   if (state.analysisRunning) return;
   if (!state.items.length) { toast("请先扫描 Sticker 文件夹", true); return; }
+  ensureView();
   const skipExisting = !!(state.settings && state.settings.skip_existing);
-  const targets = state.items.filter((i) => i.has_file && !(skipExisting && i.current_title));
+  // 「解析全部」作用于当前所属包筛选后的列表
+  const scope = state.view;
+  const targets = scope.filter((i) => i.has_file && !(skipExisting && i.current_title));
   const n = targets.length;
   if (!n) {
     toast(skipExisting ? "所有表情包都已有备注，已按设置跳过" : "没有可解析的图片文件", true);
     return;
   }
   if (n > 10) {
-    const extra = skipExisting ? `（已按设置排除 ${state.items.filter((i) => i.has_file && i.current_title).length} 个已有备注的）` : "";
-    const go = await confirmBox("开始解析", `将调用模型解析 ${n} 个表情包${extra}，可能产生费用。是否继续？`);
+    const extra = skipExisting ? `（已按设置排除 ${scope.filter((i) => i.has_file && i.current_title).length} 个已有备注的）` : "";
+    const scopeText = state.packFilter ? `（当前筛选的 ${scope.length} 个里）` : "";
+    const go = await confirmBox("开始解析", `将调用模型解析 ${n} 个表情包${scopeText}${extra}，可能产生费用。是否继续？`);
     if (!go) return;
   }
-  await startAnalysis(state.items.map((i) => i.md5));
+  await startAnalysis(targets.map((i) => i.md5));
 });
 
 $("stop").addEventListener("click", async () => {
@@ -549,6 +795,7 @@ $("apply").addEventListener("click", async () => {
     state.items = sr.items;
     state.itemMap = new Map(sr.items.map((i) => [i.md5, i]));
     state.thumbs = {};
+    markViewDirty();
     renderTable();
     if (state.current) showDetail(state.current);
   }
@@ -595,7 +842,10 @@ async function loadSettingsPage() {
   $("s-skip").checked = s.skip_existing;
   $("s-mintray").checked = s.minimize_to_tray;
   $("s-closetray").checked = s.close_to_tray;
+  // 自定义过才显示自定义内容；没自定义就显示默认提示词，方便在此基础上改
+  $("s-prompt").value = s.prompt || s.default_prompt || "";
   state.settings = s;
+  syncPromptHint();
   renderModels(s);
   fillModelSelect(s);
   fillEditorFromList(s);
@@ -663,9 +913,26 @@ $("s-save").addEventListener("click", async () => {
     $("s-skip").checked,
     $("s-mintray").checked,
     $("s-closetray").checked,
+    $("s-prompt").value,
   );
-  if (r.ok) { state.settings = r.settings; toast("设置已保存"); }
+  if (r.ok) { state.settings = r.settings; syncPromptHint(); toast("设置已保存"); }
   else toast(r.error || "保存失败", true);
+});
+
+/* 提示词：留空 = 用默认；填回与默认一致也按默认存 */
+function syncPromptHint() {
+  const def = (state.settings && state.settings.default_prompt) || "";
+  const cur = $("s-prompt").value.trim();
+  $("s-prompt-hint").textContent = !cur || cur === def.trim() ? "当前使用默认提示词" : "当前使用自定义提示词";
+}
+
+$("s-prompt").addEventListener("input", syncPromptHint);
+
+$("s-prompt-reset").addEventListener("click", () => {
+  const def = (state.settings && state.settings.default_prompt) || "";
+  $("s-prompt").value = def;
+  syncPromptHint();
+  toast("已填回默认提示词，点「保存」生效");
 });
 
 $("s-opendir").addEventListener("click", async () => {
@@ -785,7 +1052,7 @@ $("m-test").addEventListener("click", async () => {
 });
 
 /* ---------------- init ---------------- */
-const APP_VERSION = "v2.5.1";
+const APP_VERSION = "v2.5.2";
 
 (async function init() {
   try {

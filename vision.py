@@ -25,7 +25,14 @@ PROMPT_RULES = """你是表情包标注助手。请分析这张表情包图片�
 {"text": "图片中的文字", "summarize": "极简概括", "expression": "标签1，标签2"}"""
 
 PROMPT_STATIC = PROMPT_RULES
-PROMPT_ANIMATED = "这张图片由动图的多个关键帧横向拼接而成，请综合所有帧理解。\n\n" + PROMPT_RULES
+ANIMATED_PREFIX = "这张图片由动图的多个关键帧横向拼接而成，请综合所有帧理解。\n\n"
+PROMPT_ANIMATED = ANIMATED_PREFIX + PROMPT_RULES
+
+
+def build_prompt(custom: str, is_animated: bool) -> str:
+    """自定义提示词只替换规则正文，动图前缀由程序自动加，避免用户漏写。"""
+    rules = (custom or "").strip() or PROMPT_RULES
+    return ANIMATED_PREFIX + rules if is_animated else rules
 
 _EMPTY_VALUES = {"", "无", "没有", "none", "null", "无文字", "无明显文字", "n/a", "na"}
 
@@ -410,18 +417,19 @@ def analyze_sticker(
     timeout: int = 120,
     max_side: int = 1568,
     separator: str = "+",
+    prompt: str = "",
 ) -> AnalysisResult:
     jpeg, is_animated, frame_count, width, height, image_format = prepare_image(
         image_path, max_side=max_side
     )
-    prompt = PROMPT_ANIMATED if is_animated else PROMPT_STATIC
+    text_prompt = build_prompt(prompt, is_animated)
     raw = chat_completion(
         model,
         [
             {
                 "role": "user",
                 "content": [
-                    {"type": "text", "text": prompt},
+                    {"type": "text", "text": text_prompt},
                     {"type": "image_url", "image_url": {"url": _data_url(jpeg)}},
                 ],
             }
