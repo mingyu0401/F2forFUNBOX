@@ -17,7 +17,10 @@ import funbox_core
 import vision
 
 APP_TITLE = "FUNBOX 表情备注助手"
-APP_VERSION = "2.3.1"
+APP_VERSION = "2.4.0"
+REPO_URL = "https://github.com/mingyu0401/F2forFUNBOX"
+MAIBOT_URL = "https://github.com/Mai-with-u/MaiBot"
+LICENSE_URL = "https://www.gnu.org/licenses/gpl-3.0.html"
 
 MAX_ITEMS_PER_EVENT = 50
 RESULTS_SAVE_INTERVAL = 10.0  # 结果落盘最小间隔（秒）
@@ -745,6 +748,39 @@ class Api:
             return {"ok": False, "error": "请先扫描 Sticker 文件夹。"}
         try:
             os.startfile(str(self._last_scan.config_dir))  # noqa: S606
+            return {"ok": True}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def open_backup_dir(self) -> dict:
+        """打开写入前的备份目录（Sticker/ConfigBackup），没有就建一个。"""
+        if self._last_scan is None:
+            return {"ok": False, "error": "请先扫描 Sticker 文件夹。"}
+        directory = self._last_scan.config_dir.parent / "ConfigBackup"
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+            os.startfile(str(directory))  # noqa: S606
+            return {"ok": True, "path": str(directory)}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def open_repo(self) -> dict:
+        try:
+            os.startfile(REPO_URL)  # noqa: S606
+            return {"ok": True}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def open_maibot(self) -> dict:
+        try:
+            os.startfile(MAIBOT_URL)  # noqa: S606
+            return {"ok": True}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def open_license(self) -> dict:
+        try:
+            os.startfile(LICENSE_URL)  # noqa: S606
             return {"ok": True}
         except Exception as exc:
             return {"ok": False, "error": str(exc)}

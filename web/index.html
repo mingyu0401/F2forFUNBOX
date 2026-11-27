@@ -176,16 +176,54 @@ td.muted { color: var(--muted); }
 .bottom .spacer { flex: 1; }
 
 /* ---------- settings page ---------- */
-.settings {
-  flex: 1; display: flex; gap: 12px; padding: 14px 16px; min-height: 0;
+.settings { flex: 1; display: flex; min-height: 0; }
+.side {
+  flex: 0 0 220px; display: flex; flex-direction: column; gap: 2px;
+  padding: 16px 10px; border-right: 1px solid var(--border);
 }
-.card {
+.side .side-title {
+  display: flex; align-items: center; gap: 8px;
+  padding: 0 8px 12px; margin-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+.side .side-title img { width: 30px; height: 30px; border-radius: 6px; flex: 0 0 auto; }
+.side .side-title .t { font-size: 13px; font-weight: 600; white-space: nowrap; }
+.side .side-title .s { font-size: 11px; color: var(--muted); }
+.side .nav {
+  text-align: left; padding: 9px 12px; border: none; border-radius: 7px;
+  background: transparent; color: var(--muted); font-size: 14px; cursor: pointer;
+}
+.side .nav:hover { background: var(--panel); color: var(--text); }
+.side .nav.active { background: #33505f; color: #eaf4fb; }
+.side .spacer { flex: 1; }
+.side .side-ver { padding: 0 12px; font-size: 12px; color: var(--muted); }
+
+.panel { flex: 1; display: none; flex-direction: column; min-width: 0; overflow-y: auto; padding: 20px 24px; }
+.panel.active { display: flex; }
+.panel h2 { font-size: 22px; font-weight: 600; margin-bottom: 4px; }
+.panel .desc { color: var(--muted); font-size: 13px; margin-bottom: 16px; }
+
+.group {
   background: var(--panel); border-radius: 10px; padding: 16px;
-  display: flex; flex-direction: column; gap: 10px; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px;
 }
-.card h2 { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
-.card.left { flex: 0 0 360px; }
-.card.right { flex: 1; }
+.group h3 { font-size: 15px; font-weight: 600; margin-bottom: 2px; }
+.row {
+  display: flex; align-items: center; gap: 12px;
+  padding: 7px 0; border-top: 1px solid #26292b;
+}
+.group > .row:first-of-type, .group > .row.plain { border-top: none; }
+.row .lbl { flex: 1; font-size: 13px; }
+.row .lbl .sub { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.row input[type="number"], .row input[type="text"], .row select {
+  width: 180px; background: var(--field); color: var(--text);
+  border: 1px solid var(--border); border-radius: 6px;
+  padding: 7px 10px; font-size: 13px; outline: none; min-width: 0;
+}
+.row input:focus, .row select:focus { border-color: var(--accent); }
+.row input.chk { width: 15px; height: 15px; flex: 0 0 auto; accent-color: var(--accent-dk); }
+.row .link { color: #6cb6ff; font-size: 13px; cursor: pointer; text-decoration: none; }
+.row .link:hover { text-decoration: underline; }
 .form-row { display: flex; flex-direction: column; gap: 4px; }
 .form-row label { color: var(--muted); font-size: 13px; }
 .form-row input {
@@ -199,10 +237,21 @@ td.muted { color: var(--muted); }
 .check-row input { accent-color: var(--accent-dk); width: 15px; height: 15px; }
 .hint { color: var(--muted); font-size: 12px; line-height: 1.7; }
 
-.model-table-wrap {
-  flex: 1; overflow-y: auto; background: var(--field); border-radius: 8px; min-height: 120px;
+.panel-footer {
+  position: sticky; bottom: -20px; margin-top: auto;
+  padding: 14px 0 0; border-top: 1px solid var(--border);
+  background: var(--bg);
+  display: flex; align-items: center; gap: 8px;
 }
-.model-btns { display: flex; gap: 8px; }
+.panel-footer .spacer { flex: 1; }
+
+#panel-models .form-row input,
+#panel-models .form-row select { width: 100%; max-width: 520px; }
+
+.model-table-wrap {
+  overflow-y: auto; background: var(--field); border-radius: 8px; min-height: 120px; max-height: 220px;
+}
+.model-btns { display: flex; gap: 8px; flex-wrap: wrap; }
 .editor { display: flex; flex-direction: column; gap: 8px; }
 .editor .form-row input { width: 100%; }
 .toast {
@@ -326,57 +375,106 @@ td.muted { color: var(--muted); }
 <!-- ================= 设置页 ================= -->
 <div class="page" id="page-settings">
   <div class="settings">
-    <div class="card left">
-      <h2>识别设置</h2>
-      <div class="form-grid">
-        <div class="form-row">
-          <label>文字与表达之间的分隔符</label>
-          <input id="s-sep">
-        </div>
-        <div class="form-row">
-          <label>并发解析数（1~10）</label>
-          <input id="s-conc" type="number" min="1" max="10">
-        </div>
-        <div class="form-row">
-          <label>请求超时（秒）</label>
-          <input id="s-timeout" type="number" min="10" max="600" step="10">
-        </div>
-        <div class="form-row">
-          <label>图片最长边（像素）</label>
-          <input id="s-maxside" type="number" min="512" max="4096" step="128">
-        </div>
-        <label class="check-row"><input type="checkbox" id="s-skip"> 解析和写入时跳过已有备注</label>
-        <label class="check-row"><input type="checkbox" id="s-mintray"> 最小化时收到任务栏托盘</label>
-        <label class="check-row"><input type="checkbox" id="s-closetray"> 关闭时收到任务栏托盘</label>
+    <div class="side">
+      <div class="side-title">
+        <img src="icon.png" alt="">
         <div>
-          <button class="btn accent" id="s-save">保存设置</button>
-          <button class="btn ghost" id="s-opendir">打开 Config 目录</button>
+          <div class="t">FUNBOX 表情备注助手</div>
+          <div class="s">设置</div>
         </div>
       </div>
-      <p class="hint">
-        备注规则：按「文字+极简概括+表达标签」拼接，图中无文字时省略文字段。<br>
-        勾选「跳过已有备注」后，Config 里已有备注的表情包在解析阶段就不会再调用模型；<br>
-        单张「重新解析」不受此限制，会强制重新分析。<br>
-        写入只修改 Config 中的 custom_title 字段，备份保存在 Sticker/ConfigBackup 下。<br>
-        托盘选项保存后生效；托盘图标可显示主窗口、解析全部、停止解析或退出。<br>
-        分隔符修改只影响之后的解析结果。
-      </p>
+      <button class="nav active" data-panel="general">通用</button>
+      <button class="nav" data-panel="models">LLM 识别</button>
+      <button class="nav" data-panel="about">关于</button>
+      <div class="spacer"></div>
+      <div class="side-ver" id="side-ver"></div>
     </div>
 
-    <div class="card right">
-      <h2>模型</h2>
-      <div class="model-table-wrap">
-        <table>
-          <thead><tr><th>名称</th><th>模型 ID</th><th>接口地址</th></tr></thead>
-          <tbody id="m-rows"></tbody>
-        </table>
+    <!-- ---------- 通用 ---------- -->
+    <div class="panel active" id="panel-general">
+      <h2>通用</h2>
+      <p class="desc">解析参数、备注规则与窗口行为。</p>
+
+      <div class="group">
+        <h3>解析</h3>
+        <div class="row">
+          <span class="lbl">文字与表达之间的分隔符</span>
+          <input id="s-sep" type="text">
+        </div>
+        <div class="row">
+          <span class="lbl">并发解析数<span class="sub">同时向模型发起的请求数，1~10</span></span>
+          <input id="s-conc" type="number" min="1" max="10">
+        </div>
+        <div class="row">
+          <span class="lbl">请求超时（秒）</span>
+          <input id="s-timeout" type="number" min="10" max="600" step="10">
+        </div>
+        <div class="row">
+          <span class="lbl">图片最长边（像素）</span>
+          <input id="s-maxside" type="number" min="512" max="4096" step="128">
+        </div>
+        <div class="row">
+          <span class="lbl">解析和写入时跳过已有备注<span class="sub">已有 custom_title 的不再调用模型；单张「重新解析」不受限制</span></span>
+          <input type="checkbox" id="s-skip" class="chk">
+        </div>
       </div>
-      <div class="model-btns">
-        <button class="btn ghost" id="m-add">新增</button>
-        <button class="btn ghost" id="m-del">删除</button>
-        <button class="btn accent" id="m-test">测试连接</button>
+
+      <div class="group">
+        <h3>窗口</h3>
+        <div class="row plain">
+          <span class="lbl">最小化时收到任务栏托盘</span>
+          <input type="checkbox" id="s-mintray" class="chk">
+        </div>
+        <div class="row">
+          <span class="lbl">关闭时收到任务栏托盘</span>
+          <input type="checkbox" id="s-closetray" class="chk">
+        </div>
       </div>
-      <div class="editor">
+
+      <div class="group">
+        <h3>目录</h3>
+        <div class="row plain">
+          <span class="lbl">Config 目录<span class="sub">写入的目标文件所在目录</span></span>
+          <a class="link" id="s-opendir">打开</a>
+        </div>
+        <div class="row">
+          <span class="lbl">备份目录<span class="sub">每次写入前的 Config 备份</span></span>
+          <a class="link" id="s-openbackup">打开</a>
+        </div>
+      </div>
+
+      <p class="hint">
+        备注按「文字+极简概括+表达标签」拼接，图中无文字时省略文字段；只修改 Config 里的 custom_title 字段。<br>
+        分隔符修改只影响之后的解析结果。托盘选项保存后生效。
+      </p>
+
+      <div class="panel-footer">
+        <div class="spacer"></div>
+        <button class="btn accent" id="s-save">保存</button>
+      </div>
+    </div>
+
+    <!-- ---------- LLM 识别 ---------- -->
+    <div class="panel" id="panel-models">
+      <h2>LLM 识别</h2>
+      <p class="desc">管理用于解析表情包的视觉模型。</p>
+
+      <div class="group">
+        <div class="model-table-wrap">
+          <table>
+            <thead><tr><th>名称</th><th>模型 ID</th><th>接口地址</th></tr></thead>
+            <tbody id="m-rows"></tbody>
+          </table>
+        </div>
+        <div class="model-btns">
+          <button class="btn ghost" id="m-add">新增</button>
+          <button class="btn ghost" id="m-del">删除</button>
+          <button class="btn accent" id="m-test">测试连接</button>
+        </div>
+      </div>
+
+      <div class="group">
+        <h3>模型参数</h3>
         <div class="form-row"><label>名称</label><input id="m-name" spellcheck="false"></div>
         <div class="form-row"><label>接口地址</label><input id="m-url" spellcheck="false" placeholder="https://example.com/v1"></div>
         <div class="form-row"><label>API Key</label><input id="m-key" type="password" spellcheck="false"></div>
@@ -396,24 +494,68 @@ td.muted { color: var(--muted); }
           <label>上下文长度（tokens，0 = 不指定）</label>
           <input id="m-context" type="number" min="0" max="2000000" step="1000" value="0">
         </div>
-        <div class="model-btns" style="margin-top:-2px">
+        <div class="model-btns">
           <button class="btn ghost" id="m-recommend">推荐设置</button>
           <span class="hint" id="m-recommend-hint" style="align-self:center"></span>
         </div>
-        <div>
-          <label class="check-row" style="display:inline-flex"><input type="checkbox" id="m-show"> 显示密钥</label>
+        <div class="model-btns">
+          <label class="check-row"><input type="checkbox" id="m-show"> 显示密钥</label>
+          <div class="spacer" style="flex:1"></div>
           <button class="btn accent" id="m-save">保存模型</button>
         </div>
       </div>
-      <div class="model-btns">
-        <button class="btn ghost" id="m-import-json">导入 JSON…</button>
-        <button class="btn ghost" id="m-import-maibot">从 MaiBot 导入…</button>
-        <button class="btn ghost" id="m-export">导出 JSON…</button>
+
+      <div class="group">
+        <h3>导入导出</h3>
+        <div class="model-btns">
+          <button class="btn ghost" id="m-import-json">导入 JSON…</button>
+          <button class="btn ghost" id="m-import-maibot">从 MaiBot 导入…</button>
+          <button class="btn ghost" id="m-export">导出 JSON…</button>
+        </div>
+        <p class="hint">
+          仅支持 OpenAI 兼容的 /chat/completions 视觉模型。<br>
+          MaiBot 导入请选择 host/model_catalog.toml，会自动读取其中 visual = true 的模型与 API 配置。
+        </p>
       </div>
-      <p class="hint">
-        仅支持 OpenAI 兼容的 /chat/completions 视觉模型。<br>
-        MaiBot 导入请选择 host/model_catalog.toml，会自动读取其中 visual = true 的模型与 API 配置。
-      </p>
+    </div>
+
+    <!-- ---------- 关于 ---------- -->
+    <div class="panel" id="panel-about">
+      <h2>关于</h2>
+      <p class="desc">版本信息、开源仓库与数据来源。</p>
+
+      <div class="group">
+        <div class="row plain" style="gap:14px">
+          <img src="icon.png" alt="" style="width:52px;height:52px;border-radius:9px">
+          <div>
+            <div style="font-size:16px;font-weight:600">FUNBOX 表情备注助手</div>
+            <div class="hint" id="about-ver" style="margin:2px 0 0"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="group">
+        <h3>链接</h3>
+        <div class="row plain">
+          <span class="lbl">GitHub 开源仓库<span class="sub">https://github.com/mingyu0401/F2forFUNBOX</span></span>
+          <a class="link" id="about-repo">打开</a>
+        </div>
+        <div class="row">
+          <span class="lbl">MaiBot<span class="sub">表情处理提示词参考了它的表情包分析功能</span></span>
+          <a class="link" id="about-maibot">打开</a>
+        </div>
+      </div>
+
+      <div class="group">
+        <h3>致谢</h3>
+        <p class="hint">
+          表情处理提示词参考了 MaiBot 的表情包分析功能，感谢其开源。<br>
+          本程序基于 GPL-3.0 协议开源。
+        </p>
+        <div class="model-btns">
+          <a class="link" id="about-license">查看 GPL-3.0 开源协议</a>
+        </div>
+      </div>
     </div>
   </div>
 </div>

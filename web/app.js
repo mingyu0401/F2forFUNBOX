@@ -554,6 +554,15 @@ $("apply").addEventListener("click", async () => {
 });
 
 /* ---------------- settings page ---------------- */
+/* 设置页左侧导航切换 */
+document.querySelectorAll(".side .nav").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".side .nav").forEach((b) => b.classList.toggle("active", b === btn));
+    document.querySelectorAll("#page-settings .panel").forEach((p) =>
+      p.classList.toggle("active", p.id === "panel-" + btn.dataset.panel));
+  });
+});
+
 async function loadSettingsPage() {
   const r = await api.get_settings();
   if (!r.ok) return;
@@ -640,6 +649,26 @@ $("s-save").addEventListener("click", async () => {
 
 $("s-opendir").addEventListener("click", async () => {
   const r = await api.open_config_dir();
+  if (!r.ok) toast(r.error, true);
+});
+
+$("s-openbackup").addEventListener("click", async () => {
+  const r = await api.open_backup_dir();
+  if (!r.ok) toast(r.error, true);
+});
+
+$("about-repo").addEventListener("click", async () => {
+  const r = await api.open_repo();
+  if (!r.ok) toast(r.error, true);
+});
+
+$("about-maibot").addEventListener("click", async () => {
+  const r = await api.open_maibot();
+  if (!r.ok) toast(r.error, true);
+});
+
+$("about-license").addEventListener("click", async () => {
+  const r = await api.open_license();
   if (!r.ok) toast(r.error, true);
 });
 
@@ -762,10 +791,14 @@ $("m-export").addEventListener("click", async () => {
 });
 
 /* ---------------- init ---------------- */
+const APP_VERSION = "v2.4.0";
+
 (async function init() {
   try {
     await readyPromise;
-    $("ver").textContent = "v2.3.1";
+    $("ver").textContent = APP_VERSION;
+    $("side-ver").textContent = APP_VERSION;
+    $("about-ver").textContent = `${APP_VERSION} · GPL-3.0 开源`;
     const r = await api.get_settings();
     if (r.ok) {
       state.settings = r.settings;
