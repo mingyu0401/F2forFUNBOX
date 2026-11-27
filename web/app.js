@@ -257,7 +257,7 @@ $("d-open").addEventListener("click", async () => {
 
 $("d-reanalyze").addEventListener("click", async () => {
   if (!state.current || state.analysisRunning) return;
-  await startAnalysis([state.current]);
+  await startAnalysis([state.current], true);  // 手动重解析：强制，不受「跳过已有备注」限制
 });
 
 $("d-clear").addEventListener("click", async () => {
@@ -337,9 +337,16 @@ $("analyze-sel").addEventListener("click", async () => {
 $("analyze-all").addEventListener("click", async () => {
   if (state.analysisRunning) return;
   if (!state.items.length) { toast("请先扫描 Sticker 文件夹", true); return; }
-  const n = state.items.filter(md5HasFile).length;
+  const skipExisting = !!(state.settings && state.settings.skip_existing);
+  const targets = state.items.filter((i) => i.has_file && !(skipExisting && i.current_title));
+  const n = targets.length;
+  if (!n) {
+    toast(skipExisting ? "所有表情包都已有备注，已按设置跳过" : "没有可解析的图片文件", true);
+    return;
+  }
   if (n > 10) {
-    const go = await confirmBox("开始解析", `将调用模型解析 ${n} 个表情包，可能产生费用。是否继续？`);
+    const extra = skipExisting ? `（已按设置排除 ${state.items.filter((i) => i.has_file && i.current_title).length} 个已有备注的）` : "";
+    const go = await confirmBox("开始解析", `将调用模型解析 ${n} 个表情包${extra}，可能产生费用。是否继续？`);
     if (!go) return;
   }
   await startAnalysis(state.items.map((i) => i.md5));
@@ -355,13 +362,19 @@ window.__trayAnalyzeAll = async () => {
   await startAnalysis(state.items.map((i) => i.md5));
 };
 
-async function startAnalysis(md5List) {
-  const r = await api.analyze(md5List);
+async function startAnalysis(md5List, force = false) {
+  const r = await api.analyze(md5List, force);
   if (!r.ok) { toast(r.error, true); return; }
+  const skipped = r.skipped || [];
   state.analysisRunning = true;
   state.batchTotal = r.total;
   state.batchDone = 0;
-  md5List.forEach((m) => { if (md5HasFile(m)) state.status[m] = "running"; });
+  md5List.forEach((m) => {
+    if (!md5HasFile(m)) return;
+    if (skipped.includes(m)) state.status[m] = "skip";
+    else state.status[m] = "running";
+  });
+  if (skipped.length) toast(`按设置跳过 ${skipped.length} 个已有备注的表情包`);
   $("stop").disabled = false;
   setButtonsDisabled(true);
   renderTable();
@@ -388,7 +401,10 @@ function finishBatch(cancelled, counts = null) {
     ? counts.ok : Object.values(state.status).filter((s) => s === "done").length;
   const fail = counts && typeof counts.fail === "number"
     ? counts.fail : Object.values(state.status).filter((s) => s === "fail").length;
-  const skip = Object.values(state.status).filter((s) => s === "skip").length;
+  const skipLocal = Object.values(state.status).filter((s) => s === "skip").length;
+  // 事件被丢弃时本地状态不全，用后端「按设置跳过」的计数兜底
+  const skip = counts && typeof counts.skipped_existing === "number"
+    ? Math.max(skipLocal, counts.skipped_existing) : skipLocal;
   $("p-summary").textContent =
     (cancelled ? "已停止：" : "解析完成：") +
     `成功 ${ok}，失败 ${fail}` + (skip ? `，跳过 ${skip}` : "");
@@ -433,7 +449,7 @@ function handleEvent(data) {
       if (md5) { state.status[md5] = "skip"; state.batchDone++; scheduleRender(); }
       break;
     case "batch_done":
-      finishBatch(!!data.cancelled);
+      finishBatch(!!data.cancelled, { skipped_existing: data.skipped_existing });
       break;
   }
 }
@@ -480,7 +496,7 @@ async function pollEvents() {
       }
       if (state.analysisRunning && !r.running && !r.events.some((e) => e.event === "batch_done")) {
         if (typeof r.done === "number") state.batchDone = r.done;
-        finishBatch(!!r.cancel, overflowed ? { ok: r.ok, fail: r.fail } : null);
+        finishBatch(!!r.cancel, { ok: r.ok, fail: r.fail, skipped_existing: r.skipped_existing });
       }
     }
   } catch (e) {
@@ -749,7 +765,7 @@ $("m-export").addEventListener("click", async () => {
 (async function init() {
   try {
     await readyPromise;
-    $("ver").textContent = "v2.3.0";
+    $("ver").textContent = "v2.3.1";
     const r = await api.get_settings();
     if (r.ok) {
       state.settings = r.settings;

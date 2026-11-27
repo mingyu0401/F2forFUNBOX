@@ -345,7 +345,7 @@ td.muted { color: var(--muted); }
           <label>图片最长边（像素）</label>
           <input id="s-maxside" type="number" min="512" max="4096" step="128">
         </div>
-        <label class="check-row"><input type="checkbox" id="s-skip"> 写入时跳过已有备注</label>
+        <label class="check-row"><input type="checkbox" id="s-skip"> 解析和写入时跳过已有备注</label>
         <label class="check-row"><input type="checkbox" id="s-mintray"> 最小化时收到任务栏托盘</label>
         <label class="check-row"><input type="checkbox" id="s-closetray"> 关闭时收到任务栏托盘</label>
         <div>
@@ -355,6 +355,8 @@ td.muted { color: var(--muted); }
       </div>
       <p class="hint">
         备注规则：按「文字+极简概括+表达标签」拼接，图中无文字时省略文字段。<br>
+        勾选「跳过已有备注」后，Config 里已有备注的表情包在解析阶段就不会再调用模型；<br>
+        单张「重新解析」不受此限制，会强制重新分析。<br>
         写入只修改 Config 中的 custom_title 字段，备份保存在 Sticker/ConfigBackup 下。<br>
         托盘选项保存后生效；托盘图标可显示主窗口、解析全部、停止解析或退出。<br>
         分隔符修改只影响之后的解析结果。

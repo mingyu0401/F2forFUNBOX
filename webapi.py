@@ -17,7 +17,7 @@ import funbox_core
 import vision
 
 APP_TITLE = "FUNBOX 表情备注助手"
-APP_VERSION = "2.3.0"
+APP_VERSION = "2.3.1"
 
 MAX_ITEMS_PER_EVENT = 50
 RESULTS_SAVE_INTERVAL = 10.0  # 结果落盘最小间隔（秒）
@@ -44,6 +44,7 @@ class Api:
         self._batch_done = 0
         self._batch_ok = 0
         self._batch_fail = 0
+        self._batch_skipped_existing = 0
         self._events: list[dict] = []
         self._events_lock = threading.Lock()
         self._events_overflow = False
@@ -317,7 +318,7 @@ class Api:
         return self._item_index.get(md5)
 
     # ------------------------------------------------------------ analysis
-    def analyze(self, md5_list: list[str]) -> dict:
+    def analyze(self, md5_list: list[str], force: bool = False) -> dict:
         if self._analysis_running:
             return {"ok": False, "error": "已有解析任务在进行。"}
         model = self._active_model()
@@ -329,6 +330,23 @@ class Api:
             items = [item for item in self._last_scan.items if item.md5 in wanted and item.path]
         if not items:
             return {"ok": False, "error": "没有可解析的图片文件。"}
+
+        # 「跳过已有备注」同样作用于解析阶段：Config 里已有 custom_title 的不再调模型
+        skipped: list[str] = []
+        if bool(self._settings.get("skip_existing", False)) and not force:
+            kept = []
+            for item in items:
+                if item.current_title:
+                    skipped.append(item.md5)
+                else:
+                    kept.append(item)
+            items = kept
+            if not items:
+                return {
+                    "ok": False,
+                    "error": f"选中的 {len(skipped)} 个表情包都已有备注，已按设置跳过。",
+                    "skipped": skipped,
+                }
 
         self._analysis_seq += 1
         token = self._analysis_seq
@@ -348,6 +366,7 @@ class Api:
         self._batch_done = 0
         self._batch_ok = 0
         self._batch_fail = 0
+        self._batch_skipped_existing = len(skipped)
 
         def worker(md5: str, path: Path) -> None:
             if self._cancel.is_set():
@@ -402,10 +421,18 @@ class Api:
             finally:
                 self._analysis_running = False
                 self._flush_results()
-                self._push("batch_done", token=token, cancelled=self._cancel.is_set())
+                self._push(
+                    "batch_done",
+                    token=token,
+                    cancelled=self._cancel.is_set(),
+                    skipped_existing=len(skipped),
+                )
 
         threading.Thread(target=manager, daemon=True).start()
-        return {"ok": True, "token": token, "total": len(tasks)}
+        result = {"ok": True, "token": token, "total": len(tasks)}
+        if skipped:
+            result["skipped"] = skipped
+        return result
 
     def stop_analysis(self) -> dict:
         if self._analysis_running:
@@ -457,6 +484,7 @@ class Api:
             "done": self._batch_done,
             "ok": self._batch_ok,
             "fail": self._batch_fail,
+            "skipped_existing": self._batch_skipped_existing,
             "overflow": overflow,
         }
         if overflow:
