@@ -17,7 +17,7 @@ import funbox_core
 import vision
 
 APP_TITLE = "FUNBOX 表情备注助手"
-APP_VERSION = "2.5.0"
+APP_VERSION = "2.5.1"
 REPO_URL = "https://github.com/mingyu0401/F2forFUNBOX"
 MAIBOT_URL = "https://github.com/Mai-with-u/MaiBot"
 LICENSE_URL = "https://www.gnu.org/licenses/gpl-3.0.html"
@@ -688,59 +688,6 @@ class Api:
             "context": int(entry.get("context_length") or entry.get("context_window") or 0),
             "max_output": int(entry.get("max_output_tokens") or 0),
         }
-
-    def import_models_json(self) -> dict:
-        import tkinter.filedialog as fd
-
-        path = fd.askopenfilename(
-            title="导入模型 JSON",
-            filetypes=[("JSON 文件", "*.json"), ("所有文件", "*.*")],
-        )
-        if not path:
-            return {"ok": False, "cancelled": True}
-        added, skipped, errors = app_config.import_models_json(path, self._settings.get("models", []))
-        with self._lock:
-            self._settings.setdefault("models", []).extend(added)
-            if added and not self._settings.get("model_id"):
-                self._settings["model_id"] = added[0]["id"]
-            self._save()
-        return {"ok": True, "added": len(added), "skipped": skipped, "errors": errors,
-                "settings": self._settings_snapshot()}
-
-    def import_maibot_models(self) -> dict:
-        import tkinter.filedialog as fd
-
-        path = fd.askopenfilename(
-            title="选择 MaiBot 的 model_catalog.toml",
-            filetypes=[("TOML 文件", "*.toml"), ("所有文件", "*.*")],
-        )
-        if not path:
-            return {"ok": False, "cancelled": True}
-        added, skipped, errors = app_config.import_maibot_models(path, self._settings.get("models", []))
-        with self._lock:
-            self._settings.setdefault("models", []).extend(added)
-            if added and not self._settings.get("model_id"):
-                self._settings["model_id"] = added[0]["id"]
-            self._save()
-        return {"ok": True, "added": len(added), "skipped": skipped, "errors": errors,
-                "settings": self._settings_snapshot()}
-
-    def export_models_json(self) -> dict:
-        import tkinter.filedialog as fd
-
-        path = fd.asksaveasfilename(
-            title="导出模型 JSON",
-            defaultextension=".json",
-            filetypes=[("JSON 文件", "*.json")],
-            initialfile="funbox_models.json",
-        )
-        if not path:
-            return {"ok": False, "cancelled": True}
-        try:
-            app_config.export_models_json(path, self._settings.get("models", []))
-        except OSError as exc:
-            return {"ok": False, "error": str(exc)}
-        return {"ok": True, "path": path}
 
     def choose_folder(self) -> dict:
         import tkinter.filedialog as fd

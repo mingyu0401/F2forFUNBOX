@@ -472,7 +472,7 @@ td.muted { color: var(--muted); }
     <!-- ---------- LLM 识别 ---------- -->
     <div class="panel" id="panel-models">
       <h2>LLM 识别</h2>
-      <p class="desc">管理用于解析表情包的视觉模型。</p>
+      <p class="desc">管理用于解析表情包的视觉模型，仅支持 OpenAI 兼容的 /chat/completions 接口。</p>
 
       <div class="group">
         <div class="model-table-wrap">
@@ -518,19 +518,6 @@ td.muted { color: var(--muted); }
           <div class="spacer" style="flex:1"></div>
           <button class="btn accent" id="m-save">保存模型</button>
         </div>
-      </div>
-
-      <div class="group">
-        <h3>导入导出</h3>
-        <div class="model-btns">
-          <button class="btn ghost" id="m-import-json">导入 JSON…</button>
-          <button class="btn ghost" id="m-import-maibot">从 MaiBot 导入…</button>
-          <button class="btn ghost" id="m-export">导出 JSON…</button>
-        </div>
-        <p class="hint">
-          仅支持 OpenAI 兼容的 /chat/completions 视觉模型。<br>
-          MaiBot 导入请选择 host/model_catalog.toml，会自动读取其中 visual = true 的模型与 API 配置。
-        </p>
       </div>
     </div>
 

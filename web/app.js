@@ -784,35 +784,8 @@ $("m-test").addEventListener("click", async () => {
   }
 });
 
-$("m-import-json").addEventListener("click", async () => {
-  const r = await api.import_models_json();
-  if (r.cancelled) return;
-  if (r.ok) {
-    state.settings = r.settings;
-    renderModels(r.settings); fillModelSelect(r.settings);
-    toast(`导入 ${r.added} 个模型，跳过 ${r.skipped}` + (r.errors.length ? `，${r.errors[0]}` : ""));
-  } else toast(r.error || "导入失败", true);
-});
-
-$("m-import-maibot").addEventListener("click", async () => {
-  const r = await api.import_maibot_models();
-  if (r.cancelled) return;
-  if (r.ok) {
-    state.settings = r.settings;
-    renderModels(r.settings); fillModelSelect(r.settings);
-    toast(`导入 ${r.added} 个模型，跳过 ${r.skipped}` + (r.errors.length ? `，${r.errors[0]}` : ""));
-  } else toast(r.error || "导入失败", true);
-});
-
-$("m-export").addEventListener("click", async () => {
-  const r = await api.export_models_json();
-  if (r.cancelled) return;
-  if (r.ok) toast("已导出到 " + r.path);
-  else toast(r.error || "导出失败", true);
-});
-
 /* ---------------- init ---------------- */
-const APP_VERSION = "v2.5.0";
+const APP_VERSION = "v2.5.1";
 
 (async function init() {
   try {
