@@ -275,6 +275,21 @@ td.muted { color: var(--muted); }
 .modal h3 { font-size: 15px; margin-bottom: 10px; }
 .modal .msg { font-size: 13px; color: var(--text); line-height: 1.7; margin-bottom: 16px; }
 .modal .btns { display: flex; justify-content: flex-end; gap: 8px; }
+
+.done-block { margin-bottom: 16px; }
+.done-label { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+.done-path {
+  background: var(--field); border: 1px solid var(--border); border-radius: 7px;
+  padding: 9px 12px; font-size: 12.5px; word-break: break-all;
+  user-select: text; line-height: 1.6;
+}
+.done-btns { margin-top: 8px; }
+.done-steps { margin: 0 0 8px 18px; font-size: 13px; line-height: 1.9; }
+.done-steps b { color: var(--accent); }
+.done-steps code {
+  background: var(--field); border-radius: 4px; padding: 1px 6px;
+  font-size: 12px; user-select: text;
+}
 </style>
 </head>
 <body>
@@ -561,6 +576,38 @@ td.muted { color: var(--muted); }
 </div>
 
 <div class="toast" id="toast"></div>
+
+<!-- 写入完成后的引导弹窗 -->
+<div class="modal-mask" id="done-mask">
+  <div class="modal" style="min-width:520px;max-width:640px">
+    <h3>备注已写入</h3>
+    <div class="msg" id="done-summary"></div>
+
+    <div class="done-block">
+      <div class="done-label">Config 文件位置</div>
+      <div class="done-path" id="done-path"></div>
+      <div class="done-btns">
+        <button class="btn ghost" id="done-open">打开目录</button>
+      </div>
+    </div>
+
+    <div class="done-block">
+      <div class="done-label">接下来要做的</div>
+      <ol class="done-steps">
+        <li>把上面这个 <b>Config 文件夹</b>（整个文件夹）复制到手机上</li>
+        <li>覆盖到手机里 FUNBOX 的同一位置：<br><code>…/Android/data/&lt;QQ 包名&gt;/files/Sticker/Config</code></li>
+        <li>回到 QQ，重新打开表情面板即可看到新备注</li>
+      </ol>
+      <div class="hint" id="done-note">
+        只替换 Config 文件夹即可，Storage 里的图片不用动。
+      </div>
+    </div>
+
+    <div class="btns">
+      <button class="btn accent" id="done-close">知道了</button>
+    </div>
+  </div>
+</div>
 
 <div class="modal-mask" id="modal-mask">
   <div class="modal">

@@ -17,7 +17,7 @@ import funbox_core
 import vision
 
 APP_TITLE = "FUNBOX 表情备注助手"
-APP_VERSION = "2.4.0"
+APP_VERSION = "2.5.0"
 REPO_URL = "https://github.com/mingyu0401/F2forFUNBOX"
 MAIBOT_URL = "https://github.com/Mai-with-u/MaiBot"
 LICENSE_URL = "https://www.gnu.org/licenses/gpl-3.0.html"
@@ -167,14 +167,17 @@ class Api:
         self._scan_seq += 1
         seq = self._scan_seq
         self._thumb_seq = seq
+        resolved, hint = funbox_core.resolve_sticker_root(root)
+        if resolved is None:
+            return {"ok": False, "error": hint, "seq": seq}
         try:
-            result = funbox_core.scan_sticker_folder(root)
+            result = funbox_core.scan_sticker_folder(resolved)
         except funbox_core.FunboxError as exc:
             return {"ok": False, "error": str(exc), "seq": seq}
         self._last_scan = result
         self._item_index = None
         self._thumb_cache.clear()
-        self._settings["sticker_root"] = str(root)
+        self._settings["sticker_root"] = str(resolved)
         self._save()
         items = [self._item_dict(item) for item in result.items]
         with self._results_lock:
@@ -183,6 +186,7 @@ class Api:
             "ok": True,
             "seq": seq,
             "root": str(result.root),
+            "hint": hint,
             "items": items,
             "cached": cached,
             "warnings": result.warnings,
@@ -523,6 +527,8 @@ class Api:
             "message": message,
             "errors": result.errors,
             "backup_dir": str(result.backup_dir) if result.backup_dir else "",
+            "config_dir": str(self._last_scan.config_dir),
+            "changed_files": [b.name for b in result.backups],
         }
 
     def rescan_current(self) -> dict:
@@ -741,7 +747,12 @@ class Api:
 
         initial = self._settings.get("sticker_root") or os.path.expanduser("~")
         chosen = fd.askdirectory(title="选择 FUNBOX 的 Sticker 文件夹", initialdir=initial)
-        return {"ok": bool(chosen), "path": chosen}
+        if not chosen:
+            return {"ok": False, "cancelled": True}
+        resolved, hint = funbox_core.resolve_sticker_root(chosen)
+        if resolved is None:
+            return {"ok": False, "error": hint, "picked": chosen}
+        return {"ok": True, "path": str(resolved), "hint": hint}
 
     def open_config_dir(self) -> dict:
         if self._last_scan is None:

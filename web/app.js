@@ -275,10 +275,11 @@ $("d-clear").addEventListener("click", async () => {
 /* ---------------- scan ---------------- */
 $("browse").addEventListener("click", async () => {
   const r = await api.choose_folder();
-  if (r.ok && r.path) {
-    $("path").value = r.path;
-    doScan();
-  }
+  if (r.cancelled) return;
+  if (!r.ok) { toast(r.error || "请选择 Sticker 文件夹", true); return; }
+  $("path").value = r.path;
+  if (r.hint) toast(r.hint);
+  doScan();
 });
 
 $("scan").addEventListener("click", () => doScan());
@@ -295,8 +296,12 @@ async function doScan() {
     const r = await api.scan(root);
     if (!r.ok) {
       toast(r.error, true);
+      $("p-summary").textContent = r.error || "扫描失败";
       return;
     }
+    // 后端可能自动纠正到 Sticker 这一层，回填真实路径
+    if (r.root && r.root !== root) $("path").value = r.root;
+    if (r.hint) toast(r.hint);
     state.items = r.items;
     state.itemMap = new Map(r.items.map((i) => [i.md5, i]));
     state.thumbs = {};
@@ -530,10 +535,6 @@ $("apply").addEventListener("click", async () => {
   if (!Object.keys(titles).length) { toast("没有可写入的新备注", true); return; }
   const r = await api.apply_titles(titles);
   if (!r.ok) { toast(r.error, true); return; }
-  let msg = r.message;
-  if (r.backup_dir) msg += `；备份：${r.backup_dir}`;
-  if (r.errors && r.errors.length) toast(msg + `；${r.errors[0]}`, true);
-  else toast(msg);
   // 已写入的从暂存里移除
   const applied = Object.keys(titles);
   for (const md5 of applied) {
@@ -551,6 +552,26 @@ $("apply").addEventListener("click", async () => {
     renderTable();
     if (state.current) showDetail(state.current);
   }
+  showDoneDialog(r);
+});
+
+/* 写入完成：告诉用户 Config 在哪、接下来怎么替换 */
+function showDoneDialog(r) {
+  $("done-summary").textContent = r.message;
+  $("done-path").textContent = r.config_dir || "";
+  $("done-note").textContent = r.backup_dir
+    ? `只替换 Config 文件夹即可，Storage 里的图片不用动。原文件已备份到 ${r.backup_dir}`
+    : "只替换 Config 文件夹即可，Storage 里的图片不用动。";
+  $("done-mask").classList.add("show");
+}
+
+$("done-close").addEventListener("click", () => $("done-mask").classList.remove("show"));
+$("done-mask").addEventListener("click", (ev) => {
+  if (ev.target === $("done-mask")) $("done-mask").classList.remove("show");
+});
+$("done-open").addEventListener("click", async () => {
+  const r = await api.open_config_dir();
+  if (!r.ok) toast(r.error, true);
 });
 
 /* ---------------- settings page ---------------- */
@@ -791,7 +812,7 @@ $("m-export").addEventListener("click", async () => {
 });
 
 /* ---------------- init ---------------- */
-const APP_VERSION = "v2.4.0";
+const APP_VERSION = "v2.5.0";
 
 (async function init() {
   try {

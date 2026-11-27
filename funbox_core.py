@@ -72,6 +72,53 @@ def locate_dirs(root: str | Path) -> tuple[Path, Path]:
     return config_dir, storage_dir
 
 
+def resolve_sticker_root(path: str | Path) -> tuple[Path | None, str]:
+    """判断用户选的目录是不是 Sticker 这一层，返回 (可用的根目录, 提示)。
+
+    - 选对了：原样返回，提示为空。
+    - 选到了 Sticker 的上一级（或更上层）：向下找唯一的 Sticker 目录，自动纠正并给出提示。
+    - 选到了 Sticker/Config 或 Storage 这类子目录：回到上一级。
+    - 都不符合：返回 None 和错误说明。
+    """
+    root = Path(path)
+    if not root.is_dir():
+        return None, f"文件夹不存在：{root}"
+
+    def has_parts(p: Path) -> bool:
+        return (p / "Config").is_dir() and (p / "Storage").is_dir()
+
+    if has_parts(root):
+        return root, ""
+
+    # 选到了 Config / Storage 子目录：退回到 Sticker 这一层
+    if root.name.lower() in ("config", "storage") and has_parts(root.parent):
+        return root.parent, f"你选的是 {root.name} 子目录，已自动改为上一级的 Sticker 文件夹。"
+
+    # 选到了 Sticker 的上级：向下找 Sticker
+    for candidate in sorted(root.iterdir()):
+        if candidate.is_dir() and candidate.name.lower() == "sticker" and has_parts(candidate):
+            return candidate, f"你选的是 Sticker 的上一级，已自动改为 {candidate}。"
+
+    # 再往下一层找（例如选了 Android/data 这种层级）
+    for candidate in sorted(root.iterdir()):
+        if not candidate.is_dir():
+            continue
+        for sub in sorted(candidate.iterdir()):
+            if sub.is_dir() and sub.name.lower() == "sticker" and has_parts(sub):
+                return sub, f"已自动找到 {sub}。"
+
+    if root.name.lower() == "sticker":
+        return None, (
+            "这个 Sticker 文件夹里缺少 Config 或 Storage，"
+            "可能还没在手机里打开过 FUNBOX，或者选错了目录。"
+        )
+    return None, (
+        "这里不是 FUNBOX 的 Sticker 文件夹。\n"
+        "请选择包含 Config 和 Storage 两个子目录的 Sticker 目录，"
+        "例如 …\\Android\\data\\<QQ包名>\\files\\Sticker。"
+    )
+
+
 def _read_json(path: Path) -> tuple[dict, bytes]:
     try:
         raw = path.read_bytes()
