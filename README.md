@@ -15,6 +15,7 @@ Windows 桌面工具：批量解析 FUNBOX（QQ Xposed 模块）Sticker 目录�
 - 备注按「识别文字+极简概括+表达标签」拼接：无文字省略文字段，概括是这张表情画了什么的最简描述
 - 解析结果自动暂存，重开程序或重新扫描后仍会恢复，不会丢失
 - 批量解析，结果可逐条修改，再一键写入 Config
+- 列表分页显示，支持数千张表情包；缩略图按页加载，解析中界面保持流畅
 - 只修改 `custom_title` 字段；同一个表情包出现在多个包时同步更新
 - 写入前自动备份到 `Sticker/ConfigBackup/<时间戳>/`
 - 支持 OpenAI 兼容的 `/chat/completions` 视觉模型：手动添加、导入 JSON，或从 MaiBot 的 `host/model_catalog.toml` 导入
