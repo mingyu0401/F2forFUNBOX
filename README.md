@@ -4,6 +4,8 @@ Windows 桌面工具：批量解析 FUNBOX（QQ Xposed 模块）Sticker 目录�
 
 界面基于 pywebview（WebView2）+ HTML/CSS/JS，深色主题，适配高 DPI。
 
+表情处理提示词参考了 [MaiBot](https://github.com/Mai-with-u/MaiBot) 的表情包分析功能。
+
 基于 GPL-3.0 协议开源。
 
 ## 功能
