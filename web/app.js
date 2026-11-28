@@ -208,19 +208,22 @@ function renderTable() {
   loadVisibleThumbs();
 }
 
-/* 顶部统计：总数 / 已备注（已写入 Config）/ 已完成（总数 - 待解析） */
+/* 顶部统计：总数 / 已备注（已写入 Config）/ 已完成（总数 - 待解析 - 解析中） */
 function updateStats() {
   const total = state.items.length;
   let noted = 0;
   let pending = 0;
+  let running = 0;
   for (const item of state.items) {
     if (item.current_title) noted++;
-    if (item.has_file && !state.results[item.md5] && !state.status[item.md5]) pending++;
+    const s = state.status[item.md5];
+    if (s === "running") { running++; continue; }
+    if (item.has_file && !state.results[item.md5] && !s) pending++;
   }
   const fmt = (n) => (total ? n.toLocaleString() : "—");
   $("st-total").textContent = fmt(total);
   $("st-noted").textContent = fmt(noted);
-  $("st-done").textContent = fmt(total - pending);
+  $("st-done").textContent = fmt(total - pending - running);
 }
 
 function renderSortIndicators() {
@@ -1214,7 +1217,7 @@ $("m-test").addEventListener("click", async () => {
 });
 
 /* ---------------- init ---------------- */
-const APP_VERSION = "v2.5.5";
+const APP_VERSION = "v2.5.6";
 
 (async function init() {
   try {

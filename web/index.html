@@ -321,6 +321,12 @@ td.muted { color: var(--muted); }
 .check-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .check-row input { accent-color: var(--accent-dk); width: 15px; height: 15px; }
 .hint { color: var(--muted); font-size: 12px; line-height: 1.7; }
+.tip {
+  background: var(--field); border-left: 3px solid var(--accent-dk);
+  border-radius: 6px; padding: 8px 12px; margin: 0 0 12px;
+  font-size: 12.5px; color: var(--muted); line-height: 1.7;
+}
+.tip b { color: var(--text); font-weight: 600; }
 
 .panel-footer {
   position: sticky; bottom: -20px; margin-top: auto;
@@ -609,6 +615,10 @@ td.muted { color: var(--muted); }
     <div class="panel" id="panel-models">
       <h2>LLM 识别</h2>
       <p class="desc">管理用于解析表情包的视觉模型，仅支持 OpenAI 兼容的 /chat/completions 接口。</p>
+      <p class="tip">
+        参考消耗：2500 张表情，ds-flash、思考「低」、上下文 32000，约
+        <b>2M 输入</b> / <b>2M 输出</b> tokens。
+      </p>
 
       <div class="group">
         <div class="model-table-wrap">
