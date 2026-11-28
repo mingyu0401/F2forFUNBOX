@@ -8,6 +8,10 @@ Windows 桌面工具：批量解析 FUNBOX（QQ Xposed 模块）Sticker 目录�
 
 基于 GPL-3.0 协议开源。
 
+![主界面](docs/screenshots/main.webp)
+
+![解析状态与统计](docs/screenshots/status.png)
+
 ## 功能
 
 - 自动扫描 `Storage` 中的 PNG / JPG / GIF / WebP 表情包，并匹配 `Config` 中的条目
