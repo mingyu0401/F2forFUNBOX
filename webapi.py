@@ -17,10 +17,10 @@ import funbox_core
 import vision
 
 APP_TITLE = "FUNBOX 表情备注助手"
-APP_VERSION = "2.5.6"
+APP_VERSION = "2.5.7"
 REPO_URL = "https://github.com/mingyu0401/F2forFUNBOX"
 MAIBOT_URL = "https://github.com/Mai-with-u/MaiBot"
-LICENSE_URL = "https://www.gnu.org/licenses/gpl-3.0.html"
+LICENSE_URL = "https://www.gnu.org/licenses/agpl-3.0.html"
 
 MAX_ITEMS_PER_EVENT = 50
 RESULTS_SAVE_INTERVAL = 10.0  # 结果落盘最小间隔（秒）

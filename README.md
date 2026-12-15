@@ -6,7 +6,7 @@ Windows 桌面工具：批量解析 FUNBOX（QQ Xposed 模块）Sticker 目录�
 
 表情处理提示词参考了 [MaiBot](https://github.com/Mai-with-u/MaiBot) 的表情包分析功能。
 
-基于 GPL-3.0 协议开源。
+基于 AGPL-3.0 协议开源。
 
 ![主界面](docs/screenshots/main.webp)
 

@@ -1217,14 +1217,14 @@ $("m-test").addEventListener("click", async () => {
 });
 
 /* ---------------- init ---------------- */
-const APP_VERSION = "v2.5.6";
+const APP_VERSION = "v2.5.7";
 
 (async function init() {
   try {
     await readyPromise;
     $("ver").textContent = APP_VERSION;
     $("side-ver").textContent = APP_VERSION;
-    $("about-ver").textContent = `${APP_VERSION} · GPL-3.0 开源`;
+    $("about-ver").textContent = `${APP_VERSION} · AGPL-3.0 开源`;
     const r = await api.get_settings();
     if (r.ok) {
       state.settings = r.settings;
